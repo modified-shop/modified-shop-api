@@ -349,6 +349,10 @@ final class CustomerAction extends BaseAction
                 }
             }
 
+            // Composite primary key
+            $customers_status['customers_status_id'] = (int)$statusId;
+            $customers_status['language_id'] = (int)$languages['languages_id'];
+
             // Input validation
             $this->checkTableData(TABLE_CUSTOMERS_STATUS, $customers_status);
             xtc_db_perform(TABLE_CUSTOMERS_STATUS, $customers_status, $action, "customers_status_id = '" . (int)$statusId . "' AND language_id = '" . (int)$languages['languages_id'] . "'");
