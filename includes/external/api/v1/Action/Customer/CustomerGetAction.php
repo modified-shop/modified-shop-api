@@ -306,6 +306,106 @@ trait CustomerGetAction
     }
 
     /**
+     * Read a customer status (customer group) description, broken out by language, by the given status id.
+     *
+     * @param int $statusId The customer status id
+     *
+     * @return array The customer status description data, keyed by language code
+     */
+    public function GetCustomerStatusDescription(int $statusId): array
+    {
+        $description = [];
+        $customers_status_query = xtc_db_query("SELECT cs.*,
+                                                         l.code
+                                                    FROM " . TABLE_CUSTOMERS_STATUS . " cs
+                                                    JOIN " . TABLE_LANGUAGES . " l
+                                                         ON l.languages_id = cs.language_id
+                                                   WHERE cs.customers_status_id = '" . (int)$statusId . "'
+                                                ORDER BY l.code");
+        while ($customers_status = xtc_db_fetch_array($customers_status_query)) {
+            $code = $customers_status['code'];
+            unset($customers_status['code']);
+
+            $description[$code] = $customers_status;
+        }
+
+        $result = $this->encode_request($description);
+        return $result;
+    }
+
+    /**
+     * Read a single customer status (customer group) by the given status id.
+     *
+     * @param int $statusId The customer status id
+     *
+     * @return array The customer status data
+     */
+    public function GetSingleCustomerStatus(int $statusId): array
+    {
+        $status_query = xtc_db_query("SELECT DISTINCT customers_status_id
+                                          FROM " . TABLE_CUSTOMERS_STATUS . "
+                                         WHERE customers_status_id = '" . (int)$statusId . "'");
+        if (xtc_db_num_rows($status_query) < 1) {
+            return $this->errormessage(sprintf('Customer status not found: %s', $statusId));
+        }
+
+        $result = [
+            'customers_status_id' => $statusId,
+            'customers_status_description' => $this->GetCustomerStatusDescription($statusId),
+        ];
+
+        return $result;
+    }
+
+    /**
+     * Read customer statuses (customer groups) by given conditions
+     *
+     * @param mixed[] $options
+     *
+     * @return array The customer statuses data
+     */
+    public function GetCustomerStatuses(array $options): array
+    {
+        /* Store passed in options overwriting any defaults */
+        $this->hydrate($options);
+
+        $count_query = xtc_db_query("SELECT COUNT(DISTINCT customers_status_id) as total
+                                         FROM " . TABLE_CUSTOMERS_STATUS);
+        $count = xtc_db_fetch_array($count_query);
+
+        if ($count['total'] < 1) {
+            return $this->errormessage('no Customer status found');
+        }
+
+        $data = [];
+        $customers_status_query = xtc_db_query("SELECT DISTINCT customers_status_id
+                                                    FROM " . TABLE_CUSTOMERS_STATUS . "
+                                                ORDER BY customers_status_id ASC
+                                                   LIMIT " . (($this->options['page'] - 1) * $this->options['limit']) . ", " . $this->options['limit']);
+        while ($customers_status = xtc_db_fetch_array($customers_status_query)) {
+            $data[] = $this->GetSingleCustomerStatus((int)$customers_status['customers_status_id']);
+        }
+
+        $result = [
+            'paging' => [
+                'total' => $count['total']
+            ],
+            'data' => $data
+        ];
+
+        if ($count['total'] > count($data)) {
+            if ($this->options['page'] > 1) {
+                $result['paging']['prev'] = HTTPS_SERVER . DIR_WS_CATALOG . ltrim($this->options['path'], '/') . '?' . xtc_get_all_get_params(array('page')) . 'page=' . ($this->options['page'] - 1);
+            }
+            if (((($this->options['page'] - 1) * $this->options['limit']) + $this->options['limit']) < $count['total']) {
+                $result['paging']['next'] = HTTPS_SERVER . DIR_WS_CATALOG . ltrim($this->options['path'], '/') . '?' . xtc_get_all_get_params(array('page')) . 'page=' . ($this->options['page'] + 1);
+            }
+        }
+
+        return $result;
+    }
+
+    /**
      * Read a customer status history by the given customer id.
      *
      * @param int $customerId The customer id

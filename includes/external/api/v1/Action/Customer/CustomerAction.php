@@ -306,4 +306,54 @@ final class CustomerAction extends BaseAction
 
         return $this->GetCustomerAddressBooks($customerId);
     }
+
+    /**
+     * Update a customer status (customer group) by the given status id.
+     *
+     * @param int $statusId The customer status id
+     * @param mixed[] $options Per-language customer status data, keyed by language code
+     *
+     * @return array The customer status data
+     */
+    public function InsertUpdateCustomerStatus(int $statusId, array $options): array
+    {
+        /* Store passed in options overwriting any defaults */
+        $this->hydrate($options);
+
+        $status_query = xtc_db_query("SELECT DISTINCT customers_status_id
+                                          FROM " . TABLE_CUSTOMERS_STATUS . "
+                                         WHERE customers_status_id = '" . (int)$statusId . "'");
+        if (xtc_db_num_rows($status_query) < 1) {
+            return $this->errormessage(sprintf('Customer status not found: %s', $statusId));
+        }
+
+        $languages_query = xtc_db_query("SELECT * FROM " . TABLE_LANGUAGES);
+        while ($languages = xtc_db_fetch_array($languages_query)) {
+            $customers_status_query = xtc_db_query("SELECT *
+                                                        FROM " . TABLE_CUSTOMERS_STATUS . "
+                                                       WHERE customers_status_id = '" . (int)$statusId . "'
+                                                         AND language_id = '" . (int)$languages['languages_id'] . "'");
+            if (xtc_db_num_rows($customers_status_query) > 0) {
+                $action = 'update';
+                $customers_status = xtc_db_fetch_array($customers_status_query);
+            } else {
+                $action = 'insert';
+                $customers_status = $this->getDefaultTableValues(TABLE_CUSTOMERS_STATUS);
+                $customers_status['customers_status_id'] = (int)$statusId;
+                $customers_status['language_id'] = (int)$languages['languages_id'];
+            }
+
+            foreach ($customers_status as $key => $value) {
+                if (isset($this->options[$languages['code']][$key])) {
+                    $customers_status[$key] = $this->options[$languages['code']][$key];
+                }
+            }
+
+            // Input validation
+            $this->checkTableData(TABLE_CUSTOMERS_STATUS, $customers_status);
+            xtc_db_perform(TABLE_CUSTOMERS_STATUS, $customers_status, $action, "customers_status_id = '" . (int)$statusId . "' AND language_id = '" . (int)$languages['languages_id'] . "'");
+        }
+
+        return $this->GetSingleCustomerStatus($statusId);
+    }
 }

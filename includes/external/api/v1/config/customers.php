@@ -15,6 +15,8 @@
 // customers
 $app->get('/customers', \api\v1\Service\Customer\GetCustomers::class);
 $app->get('/customers/whos_online', \api\v1\Service\Customer\GetWhosOnline::class);
+$app->get('/customers/status', \api\v1\Service\Customer\GetCustomerStatuses::class);
+$app->get('/customers/status/{id}', \api\v1\Service\Customer\GetSingleCustomerStatus::class);
 $app->get('/customers/{id}', \api\v1\Service\Customer\GetSingleCustomer::class);
 $app->get('/customers/{id}/info', \api\v1\Service\Customer\GetCustomerInfo::class);
 $app->get('/customers/{id}/ip', \api\v1\Service\Customer\GetCustomerIp::class);
@@ -36,6 +38,7 @@ $app->post('/customers/{id}/address_book/{aid}', \api\v1\Service\Customer\Insert
 
 // update customers
 $app->put('/customers', \api\v1\Service\Customer\InsertCustomer::class);
+$app->put('/customers/status/{id}', \api\v1\Service\Customer\InsertUpdateCustomerStatus::class);
 $app->put('/customers/{id}', \api\v1\Service\Customer\InsertUpdateCustomer::class);
 $app->put('/customers/{id}/info', \api\v1\Service\Customer\InsertUpdateInfo::class);
 $app->put('/customers/{id}/memo/{mid}', \api\v1\Service\Customer\InsertUpdateMemo::class);
