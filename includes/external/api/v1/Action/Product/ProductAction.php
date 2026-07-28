@@ -191,6 +191,7 @@ final class ProductAction extends BaseAction
         if (xtc_db_num_rows($products_query) < 1) {
             return $this->errormessage(sprintf('Product not found: %s', $productId));
         } else {
+            $operations = [];
             $languages_query = xtc_db_query("SELECT *
                                                  FROM " . TABLE_LANGUAGES);
             while ($languages = xtc_db_fetch_array($languages_query)) {
@@ -214,10 +215,15 @@ final class ProductAction extends BaseAction
                     }
                 }
 
-                // Input validation
-                $this->checkTableData(TABLE_PRODUCTS_DESCRIPTION, $products_description);
-                xtc_db_perform(TABLE_PRODUCTS_DESCRIPTION, $products_description, $action, "products_id = '" . (int)$productId . "' AND language_id = '" . (int)$languages['languages_id'] . "'");
+                $this->prepareTableOperation(
+                    $operations,
+                    TABLE_PRODUCTS_DESCRIPTION,
+                    $products_description,
+                    $action,
+                    "products_id = '" . (int)$productId . "' AND language_id = '" . (int)$languages['languages_id'] . "'"
+                );
             }
+            $this->executeTableOperations($operations);
         }
 
         return $this->getProductDescription($productId);
@@ -445,6 +451,7 @@ final class ProductAction extends BaseAction
         if (xtc_db_num_rows($product_query) < 1 && $this->throw_exception === true) {
             return $this->errormessage(sprintf('Product images not found: %s', $productId));
         } else {
+            $operations = [];
             $languages_query = xtc_db_query("SELECT *
                                                  FROM " . TABLE_LANGUAGES);
             while ($languages = xtc_db_fetch_array($languages_query)) {
@@ -470,10 +477,15 @@ final class ProductAction extends BaseAction
                     }
                 }
 
-                // Input validation
-                $this->checkTableData(TABLE_PRODUCTS_IMAGES_DESCRIPTION, $image_description);
-                xtc_db_perform(TABLE_PRODUCTS_IMAGES_DESCRIPTION, $image_description, $action, "products_id = '" . (int)$productId . "' AND image_id = '" . (int)$imageId . "' AND language_id = '" . (int)$languages['languages_id'] . "'");
+                $this->prepareTableOperation(
+                    $operations,
+                    TABLE_PRODUCTS_IMAGES_DESCRIPTION,
+                    $image_description,
+                    $action,
+                    "products_id = '" . (int)$productId . "' AND image_id = '" . (int)$imageId . "' AND language_id = '" . (int)$languages['languages_id'] . "'"
+                );
             }
+            $this->executeTableOperations($operations);
         }
 
         return $this->GetProductImagesDescription($productId, $imageId);
@@ -725,10 +737,12 @@ final class ProductAction extends BaseAction
         if (xtc_db_num_rows($products_query) < 1) {
             return $this->errormessage(sprintf('Product not found: %s', $productId));
         } else {
+            $operations = [];
             $languages_query = xtc_db_query("SELECT *
                                                  FROM " . TABLE_LANGUAGES);
             while ($languages = xtc_db_fetch_array($languages_query)) {
                 $where = '';
+                $contentId = null;
                 if (isset($this->options[$languages['code']]['content_id'])) {
                     $contentId = (int)$this->options[$languages['code']]['content_id'];
                     $where = "AND content_id = '" . (int)$contentId . "'";
@@ -755,15 +769,29 @@ final class ProductAction extends BaseAction
                     }
                 }
 
-                // Input validation
-                $this->checkTableData(TABLE_PRODUCTS_CONTENT, $content);
-                xtc_db_perform(TABLE_PRODUCTS_CONTENT, $content, $action, "products_id = '" . (int)$productId . "' " . $where);
+                $this->prepareTableOperation(
+                    $operations,
+                    TABLE_PRODUCTS_CONTENT,
+                    $content,
+                    $action,
+                    "products_id = '" . (int)$productId . "' " . $where
+                );
+                $operationIndex = array_key_last($operations);
+                $operations[$operationIndex]['content_id'] = $contentId;
+                $operations[$operationIndex]['language_code'] = $languages['code'];
+            }
 
-                if (!isset($contentId)) {
-                    $contentId = xtc_db_insert_id();
-                }
+            foreach ($operations as $operation) {
+                xtc_db_perform(
+                    $operation['table'],
+                    $operation['data'],
+                    $operation['action'],
+                    $operation['where']
+                );
+                $contentId = $operation['content_id'] ?? xtc_db_insert_id();
+                $languageCode = $operation['language_code'];
 
-                if ($content_file = xtc_try_upload(array($languages['code'] => 'content_file'), DIR_FS_CATALOG . 'media/products/', '777', array_merge($this->accepted_image_extensions, $this->accepted_file_extensions, $this->accepted_extfile_extensions, $this->accepted_audio_extensions, $this->accepted_movie_extensions, $this->accepted_compressed_extensions), array_merge($this->accepted_image_mime_types, $this->accepted_file_mime_types, $this->accepted_extfile_mime_types, $this->accepted_audio_mime_types, $this->accepted_movie_mime_types, $this->accepted_compressed_mime_types))) {
+                if ($content_file = xtc_try_upload(array($languageCode => 'content_file'), DIR_FS_CATALOG . 'media/products/', '777', array_merge($this->accepted_image_extensions, $this->accepted_file_extensions, $this->accepted_extfile_extensions, $this->accepted_audio_extensions, $this->accepted_movie_extensions, $this->accepted_compressed_extensions), array_merge($this->accepted_image_mime_types, $this->accepted_file_mime_types, $this->accepted_extfile_mime_types, $this->accepted_audio_mime_types, $this->accepted_movie_mime_types, $this->accepted_compressed_mime_types))) {
                     $content_file_name = preg_replace('/[^\d\w\-\_\.]/', '', $content_file->filename);
 
                     rename(DIR_FS_CATALOG . 'media/products/' . $content_file->filename, DIR_FS_CATALOG . 'media/products/' . $content_file_name);

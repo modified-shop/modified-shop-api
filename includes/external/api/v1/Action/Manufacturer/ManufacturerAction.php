@@ -172,6 +172,7 @@ final class ManufacturerAction extends BaseAction
         if (xtc_db_num_rows($manufacturers_query) < 1) {
             return $this->errormessage(sprintf('Manufacturer not found: %s', $manufacturerId));
         } else {
+            $operations = [];
             $languages_query = xtc_db_query("SELECT *
                                                  FROM " . TABLE_LANGUAGES);
             while ($languages = xtc_db_fetch_array($languages_query)) {
@@ -195,10 +196,15 @@ final class ManufacturerAction extends BaseAction
                     }
                 }
 
-                // Input validation
-                $this->checkTableData(TABLE_MANUFACTURERS_INFO, $manufacturers_description);
-                xtc_db_perform(TABLE_MANUFACTURERS_INFO, $manufacturers_description, $action, "manufacturers_id = '" . (int)$manufacturerId . "' AND languages_id = '" . (int)$languages['languages_id'] . "'");
+                $this->prepareTableOperation(
+                    $operations,
+                    TABLE_MANUFACTURERS_INFO,
+                    $manufacturers_description,
+                    $action,
+                    "manufacturers_id = '" . (int)$manufacturerId . "' AND languages_id = '" . (int)$languages['languages_id'] . "'"
+                );
             }
+            $this->executeTableOperations($operations);
         }
 
         return $this->getManufacturerDescription($manufacturerId);
