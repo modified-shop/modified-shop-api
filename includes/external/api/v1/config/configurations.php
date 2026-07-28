@@ -14,5 +14,5 @@
 
 // configurations
 $app->get('/configurations/groups', \api\v1\Service\Configuration\GetConfigurationGroups::class);
-$app->get('/configurations/{id}', \api\v1\Service\Configuration\GetConfiguration::class);
-$app->get('/configurations/groups/{id}', \api\v1\Service\Configuration\GetSingleConfigurationGroup::class);
+$app->get('/configurations/{id:[1-9][0-9]*}', \api\v1\Service\Configuration\GetConfiguration::class);
+$app->get('/configurations/groups/{id:[1-9][0-9]*}', \api\v1\Service\Configuration\GetSingleConfigurationGroup::class);
