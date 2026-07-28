@@ -34,6 +34,7 @@ use OpenApi\Attributes as OA;
             required: true,
             schema: new OA\Schema(
                 type: 'integer',
+                minimum: 0,
             ),
             description: 'customer status Id'
         )

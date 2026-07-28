@@ -84,8 +84,9 @@ final class PositiveIntegerPathMiddleware implements MiddlewareInterface
     /**
      * Create the API error response for an invalid path argument.
      *
-     * Customer status 0 is a real status used by the personal-offer tables.
-     * All other route IDs refer to database records whose IDs start at 1.
+     * Customer status 0 is a real status used by customer groups and the
+     * personal-offer tables. All other route IDs refer to database records
+     * whose IDs start at 1.
      *
      * @param string $routePattern The resolved route pattern
      * @param string $name The argument name
@@ -95,8 +96,14 @@ final class PositiveIntegerPathMiddleware implements MiddlewareInterface
     private function minimumValue(string $routePattern, string $name): int
     {
         if (
-            $name === 'cid'
-            && strpos($routePattern, '/offer/{cid:') !== false
+            (
+                $name === 'cid'
+                && strpos($routePattern, '/offer/{cid:') !== false
+            )
+            || (
+                $name === 'id'
+                && strpos($routePattern, '/customers/status/{id:') !== false
+            )
         ) {
             return 0;
         }
