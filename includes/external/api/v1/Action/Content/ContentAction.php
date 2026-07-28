@@ -52,7 +52,12 @@ final class ContentAction extends BaseAction
         /* Store passed in options overwriting any defaults */
         $this->hydrate($options);
 
-        if ($contentGroupId == 0) {
+        if ($contentGroupId === 0) {
+            $validationError = $this->validateMultilanguageCreate();
+            if ($validationError !== null) {
+                return $validationError;
+            }
+
             $content_query = xtc_db_query("SELECT MAX(content_group) AS content_group 
                                                FROM " . TABLE_CONTENT_MANAGER);
             $content_data = xtc_db_fetch_row($content_query);
@@ -63,6 +68,10 @@ final class ContentAction extends BaseAction
         $languages_query = xtc_db_query("SELECT *
                                              FROM " . TABLE_LANGUAGES);
         while ($languages = xtc_db_fetch_array($languages_query)) {
+            if (!$this->hasLanguageOptions($languages['code'])) {
+                continue;
+            }
+
             $content_query = xtc_db_query("SELECT *
                                                 FROM " . TABLE_CONTENT_MANAGER . "
                                                WHERE content_group = '" . (int)$contentGroupId . "'
@@ -137,6 +146,10 @@ final class ContentAction extends BaseAction
             $languages_query = xtc_db_query("SELECT *
                                                  FROM " . TABLE_LANGUAGES);
             while ($languages = xtc_db_fetch_array($languages_query)) {
+                if (!$this->hasLanguageOptions($languages['code'])) {
+                    continue;
+                }
+
                 $where = '';
                 $contentId = null;
                 if (isset($this->options[$languages['code']]['content_id'])) {

@@ -176,6 +176,10 @@ final class ManufacturerAction extends BaseAction
             $languages_query = xtc_db_query("SELECT *
                                                  FROM " . TABLE_LANGUAGES);
             while ($languages = xtc_db_fetch_array($languages_query)) {
+                if (!$this->hasLanguageOptions($languages['code'])) {
+                    continue;
+                }
+
                 $manufacturers_description_query = xtc_db_query("SELECT *
                                                                      FROM " . TABLE_MANUFACTURERS_INFO . "
                                                                     WHERE manufacturers_id = '" . (int)$manufacturerId . "'
