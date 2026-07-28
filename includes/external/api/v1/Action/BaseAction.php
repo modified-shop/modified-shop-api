@@ -303,6 +303,22 @@ class BaseAction
     }
 
     /**
+     * Check whether a request contains changes for a language.
+     *
+     * Missing and empty language objects must not create or update rows.
+     *
+     * @param string $languageCode Language code
+     *
+     * @return bool Whether non-empty language data was provided
+     */
+    protected function hasLanguageOptions(string $languageCode): bool
+    {
+        return isset($this->options[$languageCode])
+            && is_array($this->options[$languageCode])
+            && $this->options[$languageCode] !== [];
+    }
+
+    /**
      * get language data
      *
      * @param string $text

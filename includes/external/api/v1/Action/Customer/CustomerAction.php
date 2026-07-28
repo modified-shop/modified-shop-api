@@ -330,6 +330,10 @@ final class CustomerAction extends BaseAction
         $operations = [];
         $languages_query = xtc_db_query("SELECT * FROM " . TABLE_LANGUAGES);
         while ($languages = xtc_db_fetch_array($languages_query)) {
+            if (!$this->hasLanguageOptions($languages['code'])) {
+                continue;
+            }
+
             $customers_status_query = xtc_db_query("SELECT *
                                                         FROM " . TABLE_CUSTOMERS_STATUS . "
                                                        WHERE customers_status_id = '" . (int)$statusId . "'

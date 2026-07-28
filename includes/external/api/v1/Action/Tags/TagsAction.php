@@ -56,6 +56,10 @@ final class TagsAction extends BaseAction
         $languages_query = xtc_db_query("SELECT *
                                              FROM " . TABLE_LANGUAGES);
         while ($languages = xtc_db_fetch_array($languages_query)) {
+            if (!$this->hasLanguageOptions($languages['code'])) {
+                continue;
+            }
+
             $where = '';
             if ($optionId > 0) {
                 $where = "AND options_id = '" . (int)$optionId . "'";
@@ -153,6 +157,10 @@ final class TagsAction extends BaseAction
         $languages_query = xtc_db_query("SELECT *
                                              FROM " . TABLE_LANGUAGES);
         while ($languages = xtc_db_fetch_array($languages_query)) {
+            if (!$this->hasLanguageOptions($languages['code'])) {
+                continue;
+            }
+
             $where = '';
             if ($valueId > 0) {
                 $where = "AND values_id = '" . (int)$valueId . "'";

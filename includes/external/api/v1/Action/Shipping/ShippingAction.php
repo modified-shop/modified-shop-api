@@ -127,6 +127,10 @@ final class ShippingAction extends BaseAction
         $languages_query = xtc_db_query("SELECT *
                                              FROM " . TABLE_LANGUAGES);
         while ($languages = xtc_db_fetch_array($languages_query)) {
+            if (!$this->hasLanguageOptions($languages['code'])) {
+                continue;
+            }
+
             $where = '';
             if ($shippingStatusId > 0) {
                 $where = "AND shipping_status_id = '" . (int)$shippingStatusId . "'";

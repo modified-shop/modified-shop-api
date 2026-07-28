@@ -170,6 +170,10 @@ final class CouponAction extends BaseAction
             $languages_query = xtc_db_query("SELECT *
                                                  FROM " . TABLE_LANGUAGES);
             while ($languages = xtc_db_fetch_array($languages_query)) {
+                if (!$this->hasLanguageOptions($languages['code'])) {
+                    continue;
+                }
+
                 $coupon_description_query = xtc_db_query("SELECT *
                                                               FROM " . TABLE_COUPONS_DESCRIPTION . "
                                                              WHERE coupon_id = '" . (int)$couponId . "'
