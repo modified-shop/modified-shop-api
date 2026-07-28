@@ -27,6 +27,7 @@ use Tuupola\Middleware\JwtAuthentication;
 use api\v1\Auth\Authentication;
 use api\v1\Auth\RateLimitMiddleware;
 use api\v1\Auth\TokenIssuer;
+use api\v1\Middleware\PositiveIntegerPathMiddleware;
 use api\v1\Utility\LoggerHandler;
 use api\v1\Utility\ErrorHandler;
 
@@ -53,6 +54,10 @@ return [
         $trustedProxies = (array)($container->get('settings')['trusted_proxies'] ?? []);
 
         return new RateLimitMiddleware($container->get(ResponseFactoryInterface::class), $trustedProxies);
+    },
+
+    PositiveIntegerPathMiddleware::class => function (ContainerInterface $container) {
+        return new PositiveIntegerPathMiddleware($container->get(ResponseFactoryInterface::class));
     },
 
     TokenIssuer::class => function (ContainerInterface $container) {
