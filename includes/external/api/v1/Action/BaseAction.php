@@ -151,10 +151,19 @@ class BaseAction
     {
         $this->hydrateOptions($data);
 
-        if ($this->options['limit'] > 50) {
-            $this->options['limit'] = 50;
-        }
-        $this->options['page'] = (abs((int)$this->options['page']) > 0) ? abs((int)$this->options['page']) : 1;
+        $limit = filter_var(
+            $this->options['limit'],
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1, 'max_range' => 50]]
+        );
+        $page = filter_var(
+            $this->options['page'],
+            FILTER_VALIDATE_INT,
+            ['options' => ['min_range' => 1]]
+        );
+
+        $this->options['limit'] = $limit !== false ? $limit : 10;
+        $this->options['page'] = $page !== false ? $page : 1;
     }
 
     /**
