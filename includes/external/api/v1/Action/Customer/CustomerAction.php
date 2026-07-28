@@ -327,6 +327,7 @@ final class CustomerAction extends BaseAction
             return $this->errormessage(sprintf('Customer status not found: %s', $statusId));
         }
 
+        $operations = [];
         $languages_query = xtc_db_query("SELECT * FROM " . TABLE_LANGUAGES);
         while ($languages = xtc_db_fetch_array($languages_query)) {
             $customers_status_query = xtc_db_query("SELECT *
@@ -353,10 +354,16 @@ final class CustomerAction extends BaseAction
             $customers_status['customers_status_id'] = (int)$statusId;
             $customers_status['language_id'] = (int)$languages['languages_id'];
 
-            // Input validation
-            $this->checkTableData(TABLE_CUSTOMERS_STATUS, $customers_status);
-            xtc_db_perform(TABLE_CUSTOMERS_STATUS, $customers_status, $action, "customers_status_id = '" . (int)$statusId . "' AND language_id = '" . (int)$languages['languages_id'] . "'");
+            $this->prepareTableOperation(
+                $operations,
+                TABLE_CUSTOMERS_STATUS,
+                $customers_status,
+                $action,
+                "customers_status_id = '" . (int)$statusId . "' AND language_id = '" . (int)$languages['languages_id'] . "'"
+            );
         }
+
+        $this->executeTableOperations($operations);
 
         return $this->GetSingleCustomerStatus($statusId);
     }

@@ -257,6 +257,52 @@ class BaseAction
     }
 
     /**
+     * Validate and queue a database write without executing it.
+     *
+     * @param mixed[] $operations Prepared database writes
+     * @param string $table Database table
+     * @param mixed[] $data Table data
+     * @param string $action Insert or update action
+     * @param string $where Update condition
+     *
+     * @return void
+     */
+    protected function prepareTableOperation(
+        array &$operations,
+        string $table,
+        array $data,
+        string $action,
+        string $where = ''
+    ): void {
+        $this->checkTableData($table, $data);
+        $operations[] = [
+            'table' => $table,
+            'data' => $data,
+            'action' => $action,
+            'where' => $where,
+        ];
+    }
+
+    /**
+     * Execute previously validated database writes.
+     *
+     * @param mixed[] $operations Prepared database writes
+     *
+     * @return void
+     */
+    protected function executeTableOperations(array $operations): void
+    {
+        foreach ($operations as $operation) {
+            xtc_db_perform(
+                $operation['table'],
+                $operation['data'],
+                $operation['action'],
+                $operation['where']
+            );
+        }
+    }
+
+    /**
      * get language data
      *
      * @param string $text

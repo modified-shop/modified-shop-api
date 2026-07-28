@@ -123,6 +123,7 @@ final class ShippingAction extends BaseAction
         /* Store passed in options overwriting any defaults */
         $this->hydrate($options);
 
+        $operations = [];
         $languages_query = xtc_db_query("SELECT *
                                              FROM " . TABLE_LANGUAGES);
         while ($languages = xtc_db_fetch_array($languages_query)) {
@@ -163,10 +164,15 @@ final class ShippingAction extends BaseAction
                 }
             }
 
-            // Input validation
-            $this->checkTableData(TABLE_SHIPPING_STATUS, $shipping_status);
-            xtc_db_perform(TABLE_SHIPPING_STATUS, $shipping_status, $action, "language_id = '" . (int)$languages['languages_id'] . "' " . $where);
+            $this->prepareTableOperation(
+                $operations,
+                TABLE_SHIPPING_STATUS,
+                $shipping_status,
+                $action,
+                "language_id = '" . (int)$languages['languages_id'] . "' " . $where
+            );
         }
+        $this->executeTableOperations($operations);
 
         return $this->GetSingleShippingStatus($shippingStatusId);
     }

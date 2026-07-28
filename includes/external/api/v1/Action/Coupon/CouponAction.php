@@ -166,6 +166,7 @@ final class CouponAction extends BaseAction
         if (xtc_db_num_rows($coupon_query) < 1) {
             return $this->errormessage(sprintf('Coupon not found: %s', $couponId));
         } else {
+            $operations = [];
             $languages_query = xtc_db_query("SELECT *
                                                  FROM " . TABLE_LANGUAGES);
             while ($languages = xtc_db_fetch_array($languages_query)) {
@@ -182,9 +183,13 @@ final class CouponAction extends BaseAction
                         }
                     }
 
-                    // Input validation
-                    $this->checkTableData(TABLE_COUPONS_DESCRIPTION, $coupon_description);
-                    xtc_db_perform(TABLE_COUPONS_DESCRIPTION, $coupon_description, 'update', "coupon_id = '" . (int)$couponId . "' AND language_id = '" . (int)$languages['languages_id'] . "'");
+                    $this->prepareTableOperation(
+                        $operations,
+                        TABLE_COUPONS_DESCRIPTION,
+                        $coupon_description,
+                        'update',
+                        "coupon_id = '" . (int)$couponId . "' AND language_id = '" . (int)$languages['languages_id'] . "'"
+                    );
                 } elseif (isset($this->options[$languages['code']])) {
                     $coupon_description = $this->getDefaultTableValues(TABLE_COUPONS_DESCRIPTION);
                     $coupon_description['coupon_id'] = (int)$couponId;
@@ -196,11 +201,15 @@ final class CouponAction extends BaseAction
                         }
                     }
 
-                    // Input validation
-                    $this->checkTableData(TABLE_COUPONS_DESCRIPTION, $coupon_description);
-                    xtc_db_perform(TABLE_COUPONS_DESCRIPTION, $coupon_description);
+                    $this->prepareTableOperation(
+                        $operations,
+                        TABLE_COUPONS_DESCRIPTION,
+                        $coupon_description,
+                        'insert'
+                    );
                 }
             }
+            $this->executeTableOperations($operations);
         }
 
         return $this->GetCouponDescription($couponId);

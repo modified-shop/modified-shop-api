@@ -181,6 +181,7 @@ final class CategoryAction extends BaseAction
         if (xtc_db_num_rows($categories_query) < 1) {
             return $this->errormessage(sprintf('Category not found: %s', $categoryId));
         } else {
+            $operations = [];
             $languages_query = xtc_db_query("SELECT *
                                                  FROM " . TABLE_LANGUAGES);
             while ($languages = xtc_db_fetch_array($languages_query)) {
@@ -197,9 +198,13 @@ final class CategoryAction extends BaseAction
                         }
                     }
 
-                    // Input validation
-                    $this->checkTableData(TABLE_CATEGORIES_DESCRIPTION, $categories_description);
-                    xtc_db_perform(TABLE_CATEGORIES_DESCRIPTION, $categories_description, 'update', "categories_id = '" . (int)$categoryId . "' AND language_id = '" . (int)$languages['languages_id'] . "'");
+                    $this->prepareTableOperation(
+                        $operations,
+                        TABLE_CATEGORIES_DESCRIPTION,
+                        $categories_description,
+                        'update',
+                        "categories_id = '" . (int)$categoryId . "' AND language_id = '" . (int)$languages['languages_id'] . "'"
+                    );
                 } elseif (isset($this->options[$languages['code']])) {
                     $categories_description = $this->getDefaultTableValues(TABLE_CATEGORIES_DESCRIPTION);
                     $categories_description['categories_id'] = (int)$categoryId;
@@ -211,11 +216,15 @@ final class CategoryAction extends BaseAction
                         }
                     }
 
-                    // Input validation
-                    $this->checkTableData(TABLE_CATEGORIES_DESCRIPTION, $categories_description);
-                    xtc_db_perform(TABLE_CATEGORIES_DESCRIPTION, $categories_description);
+                    $this->prepareTableOperation(
+                        $operations,
+                        TABLE_CATEGORIES_DESCRIPTION,
+                        $categories_description,
+                        'insert'
+                    );
                 }
             }
+            $this->executeTableOperations($operations);
         }
 
         return $this->getCategoryDescription($categoryId);

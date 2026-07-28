@@ -52,6 +52,7 @@ final class TagsAction extends BaseAction
         /* Store passed in options overwriting any defaults */
         $this->hydrate($options);
 
+        $operations = [];
         $languages_query = xtc_db_query("SELECT *
                                              FROM " . TABLE_LANGUAGES);
         while ($languages = xtc_db_fetch_array($languages_query)) {
@@ -92,10 +93,15 @@ final class TagsAction extends BaseAction
                 }
             }
 
-            // Input validation
-            $this->checkTableData(TABLE_PRODUCTS_TAGS_OPTIONS, $option);
-            xtc_db_perform(TABLE_PRODUCTS_TAGS_OPTIONS, $option, $action, "languages_id = '" . (int)$languages['languages_id'] . "' " . $where);
+            $this->prepareTableOperation(
+                $operations,
+                TABLE_PRODUCTS_TAGS_OPTIONS,
+                $option,
+                $action,
+                "languages_id = '" . (int)$languages['languages_id'] . "' " . $where
+            );
         }
+        $this->executeTableOperations($operations);
 
         return $this->GetSingleOption($optionId);
     }
@@ -143,6 +149,7 @@ final class TagsAction extends BaseAction
         /* Store passed in options overwriting any defaults */
         $this->hydrate($options);
 
+        $operations = [];
         $languages_query = xtc_db_query("SELECT *
                                              FROM " . TABLE_LANGUAGES);
         while ($languages = xtc_db_fetch_array($languages_query)) {
@@ -185,10 +192,15 @@ final class TagsAction extends BaseAction
                 }
             }
 
-            // Input validation
-            $this->checkTableData(TABLE_PRODUCTS_TAGS_VALUES, $values);
-            xtc_db_perform(TABLE_PRODUCTS_TAGS_VALUES, $values, $action, "languages_id = '" . (int)$languages['languages_id'] . "' " . $where);
+            $this->prepareTableOperation(
+                $operations,
+                TABLE_PRODUCTS_TAGS_VALUES,
+                $values,
+                $action,
+                "languages_id = '" . (int)$languages['languages_id'] . "' " . $where
+            );
         }
+        $this->executeTableOperations($operations);
 
         return $this->GetSingleValue($valueId);
     }
