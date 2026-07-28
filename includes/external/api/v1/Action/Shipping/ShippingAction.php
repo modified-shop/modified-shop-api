@@ -123,6 +123,13 @@ final class ShippingAction extends BaseAction
         /* Store passed in options overwriting any defaults */
         $this->hydrate($options);
 
+        if ($shippingStatusId === 0) {
+            $validationError = $this->validateMultilanguageCreate();
+            if ($validationError !== null) {
+                return $validationError;
+            }
+        }
+
         $operations = [];
         $languages_query = xtc_db_query("SELECT *
                                              FROM " . TABLE_LANGUAGES);

@@ -319,6 +319,41 @@ class BaseAction
     }
 
     /**
+     * Check whether a request contains changes for an installed language.
+     *
+     * @return bool Whether non-empty data for an installed language was provided
+     */
+    protected function hasInstalledLanguageOptions(): bool
+    {
+        $languagesQuery = xtc_db_query("SELECT code
+                                             FROM " . TABLE_LANGUAGES);
+        while ($language = xtc_db_fetch_array($languagesQuery)) {
+            if ($this->hasLanguageOptions($language['code'])) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Validate that a create request contains data for an installed language.
+     *
+     * @return mixed[]|null Validation error or null
+     */
+    protected function validateMultilanguageCreate(): ?array
+    {
+        if (!$this->hasInstalledLanguageOptions()) {
+            return $this->errormessage(
+                'At least one non-empty installed language object is required',
+                400
+            );
+        }
+
+        return null;
+    }
+
+    /**
      * get language data
      *
      * @param string $text

@@ -52,7 +52,12 @@ final class ContentAction extends BaseAction
         /* Store passed in options overwriting any defaults */
         $this->hydrate($options);
 
-        if ($contentGroupId == 0) {
+        if ($contentGroupId === 0) {
+            $validationError = $this->validateMultilanguageCreate();
+            if ($validationError !== null) {
+                return $validationError;
+            }
+
             $content_query = xtc_db_query("SELECT MAX(content_group) AS content_group 
                                                FROM " . TABLE_CONTENT_MANAGER);
             $content_data = xtc_db_fetch_row($content_query);

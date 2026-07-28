@@ -54,6 +54,13 @@ final class AttributesAction extends BaseAction
         /* Store passed in options overwriting any defaults */
         $this->hydrate($options);
 
+        if ($optionId === 0) {
+            $validationError = $this->validateMultilanguageCreate();
+            if ($validationError !== null) {
+                return $validationError;
+            }
+        }
+
         $operations = [];
         $languages_query = xtc_db_query("SELECT *
                                              FROM " . TABLE_LANGUAGES);
@@ -138,6 +145,13 @@ final class AttributesAction extends BaseAction
     {
         /* Store passed in options overwriting any defaults */
         $this->hydrate($options);
+
+        if ($valueId === 0) {
+            $validationError = $this->validateMultilanguageCreate();
+            if ($validationError !== null) {
+                return $validationError;
+            }
+        }
 
         $operations = [];
         $languages_query = xtc_db_query("SELECT *
