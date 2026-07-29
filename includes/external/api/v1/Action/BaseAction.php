@@ -47,7 +47,7 @@ class BaseAction
         "to" => null,
         "with" => null,
         "page" => 1,
-        "limit" => 10,
+        "limit" => 50,
     ];
 
     /**
@@ -162,7 +162,7 @@ class BaseAction
             ['options' => ['min_range' => 1]]
         );
 
-        $this->options['limit'] = $limit !== false ? $limit : 10;
+        $this->options['limit'] = $limit !== false ? $limit : 50;
         $this->options['page'] = $page !== false ? $page : 1;
     }
 
