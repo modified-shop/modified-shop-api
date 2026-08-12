@@ -66,6 +66,32 @@ curl https://your-shop.tld/api/v1/manufacturers \
 
 > Replace `https://your-shop.tld` with your shop URL. If the shop runs in a subdirectory, prefix the paths accordingly (e.g. `https://your-shop.tld/shop/api/v1/...`).
 
+### Apache rewrite setup
+
+The API uses `api/v1/.htaccess` to route endpoint paths such as
+`/api/v1/version` through its `index.php` front controller. On hosting setups
+where Apache cannot derive the public URL path from the physical directory
+(for example, some IONOS configurations), requests may reach the shop's main
+404 page instead of the API.
+
+In that case, uncomment `RewriteBase` in `api/v1/.htaccess` and set it to the
+public URL path of the API:
+
+```apache
+# Shop installed at the domain root
+RewriteBase /api/v1/
+```
+
+For a shop installed in a subdirectory, include that directory as well:
+
+```apache
+# Shop available below https://your-shop.tld/shop/
+RewriteBase /shop/api/v1/
+```
+
+This setting is hosting- and installation-specific and should remain commented
+out when Apache resolves the relative rewrite target correctly without it.
+
 ## Authentication
 
 Access is granted per customer account in the shop backend (**Customers → API Access**), then used in two steps:

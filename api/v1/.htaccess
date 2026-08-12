@@ -1,6 +1,12 @@
 <IfModule mod_rewrite.c>
     RewriteEngine On
 
+    # Some hosting environments cannot derive the public URL path from the
+    # physical directory. Uncomment and adjust RewriteBase in that case.
+    # RewriteBase /api/v1/
+    # Example for a shop installed below /shop:
+    # RewriteBase /shop/api/v1/
+
     RewriteRule .* - [env=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
 
     RewriteCond %{REQUEST_FILENAME} !-d
