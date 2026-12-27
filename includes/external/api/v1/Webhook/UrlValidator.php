@@ -20,11 +20,9 @@ final class UrlValidator
      * Validate a webhook target URL at subscription time.
      *
      * https is required. Obvious internal targets (localhost, .local/
-     * .internal hosts, private/reserved IP literals) are rejected as basic
-     * SSRF protection. Hostnames that merely resolve to internal IPs are NOT
-     * detected (accepted v1 residual risk — URLs are set by authenticated
-     * merchant accounts); the dispatcher additionally disables redirects and
-     * restricts curl to http/https.
+     * .internal hosts, non-public IP literals) are rejected right away. Where
+     * a hostname points to can change at any time and is therefore checked by
+     * publicAddresses() before each delivery.
      *
      * @param string $url The URL to validate
      *
@@ -45,7 +43,7 @@ final class UrlValidator
             return 'url must use https';
         }
 
-        $host = strtolower(trim((string)$parts['host'], '[]'));
+        $host = self::host($url);
         if (
             $host === 'localhost'
             || str_ends_with($host, '.localhost')
@@ -55,13 +53,80 @@ final class UrlValidator
             return 'url host is not allowed';
         }
 
-        if (
-            filter_var($host, FILTER_VALIDATE_IP) !== false
-            && filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false
-        ) {
-            return 'url host must not be a private or reserved IP address';
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            return self::isPublic($host) ? '' : 'url host must not be a private or reserved IP address';
+        }
+
+        // A numeric last label would be read as an IPv4 address in another notation.
+        if (preg_match('/^(?:[a-z0-9_-]+\.)*[a-z][a-z0-9-]*$/', $host) !== 1) {
+            return 'url host is not a valid host name (use the punycode form for international names)';
         }
 
         return '';
+    }
+
+    /**
+     * Resolve the host of a webhook URL for a delivery.
+     *
+     * The caller has to connect to one of the returned addresses and must not
+     * resolve the name a second time, as the answer could be different then.
+     *
+     * @param string $url The webhook URL
+     *
+     * @return string[] The addresses; empty when the host does not resolve or
+     *                  when any of its addresses is not public
+     */
+    public static function publicAddresses(string $url): array
+    {
+        $host = self::host($url);
+        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
+            $addresses = [$host];
+        } else {
+            $addresses = gethostbynamel($host) ?: [];
+            if ($addresses === []) {
+                $addresses = array_column(@dns_get_record($host, DNS_AAAA) ?: [], 'ipv6');
+            }
+        }
+
+        foreach ($addresses as $address) {
+            if (!self::isPublic((string)$address)) {
+                return [];
+            }
+        }
+
+        return $addresses;
+    }
+
+    /**
+     * The normalized host of a URL.
+     *
+     * @param string $url The URL
+     *
+     * @return string The host in lower case, without brackets and trailing dot
+     */
+    private static function host(string $url): string
+    {
+        return rtrim(strtolower(trim((string)parse_url($url, PHP_URL_HOST), '[]')), '.');
+    }
+
+    /**
+     * Whether an IP address is a public unicast address.
+     *
+     * @param string $address The IP address
+     *
+     * @return bool
+     */
+    private static function isPublic(string $address): bool
+    {
+        if (filter_var($address, FILTER_VALIDATE_IP, FILTER_FLAG_GLOBAL_RANGE) === false) {
+            return false;
+        }
+
+        $firstByte = ord((string)inet_pton($address)[0]);
+
+        // The filter lets multicast and NAT64 (which embeds IPv4) addresses pass.
+        return strpos($address, ':') === false
+            ? $firstByte < 224
+            : ($firstByte & 0xE0) === 0x20;
     }
 }

@@ -45,11 +45,8 @@ trait CountryGetAction
         } else {
             $country = xtc_db_fetch_array($country_query);
 
-            if (isset($this->options['with'])) {
-                $with = explode(',', $this->options['with']);
-                if (in_array('zones', $with) !== false) {
-                    $country['zones'] = $this->GetZones($countryId);
-                }
+            if ($this->includes('zones')) {
+                $country['zones'] = $this->GetZones($countryId);
             }
         }
 
@@ -205,11 +202,8 @@ trait CountryGetAction
             $geo_zone['geo_zone_name'] = $this->parse_multi_language_value($geo_zone['geo_zone_name']);
             $geo_zone['geo_zone_description'] = $this->parse_multi_language_value($geo_zone['geo_zone_description']);
 
-            if (isset($this->options['with'])) {
-                $with = explode(',', $this->options['with']);
-                if (in_array('countries', $with) !== false) {
-                    $geo_zone['countries'] = $this->GetZonesCountries($geoZoneId);
-                }
+            if ($this->includes('countries')) {
+                $geo_zone['countries'] = $this->GetZonesCountries($geoZoneId);
             }
         }
 

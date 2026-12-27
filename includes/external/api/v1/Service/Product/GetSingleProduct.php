@@ -43,7 +43,8 @@ use OpenApi\Attributes as OA;
             schema: new OA\Schema(
                 type: 'string'
             ),
-            description: 'included results (comma separated list). Possible values: categories, images, xsell, attributes, tags, content, offer, specials, reviews'
+            description: 'included results (comma separated list). Possible values: categories, images, xsell, attributes, tags, content, offer, specials, reviews. '
+                . 'Each requires the permission of its own endpoint and is left out without it.'
         )
     ],
     responses: [
@@ -104,6 +105,7 @@ final class GetSingleProduct extends BaseService
         array $args
     ): ResponseInterface {
         $this->CheckAccess($request, $response);
+        $this->productAction->allowWith($this->readableParts(ProductAction::WITH_PERMISSIONS));
 
         $params = $request->getQueryParams();
         $params['path'] = $request->getUri()->getPath();

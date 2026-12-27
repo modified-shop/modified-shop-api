@@ -43,7 +43,8 @@ use OpenApi\Attributes as OA;
             schema: new OA\Schema(
                 type: 'string'
             ),
-            description: 'included results (comma separated list). Possible values: info, ip, memo, history, address, basket, wishlist'
+            description: 'included results (comma separated list). Possible values: info, ip, memo, history, address, basket, wishlist. '
+                . 'Each requires the permission of its own endpoint and is left out without it.'
         )
     ],
     responses: [
@@ -104,6 +105,7 @@ final class GetSingleCustomer extends BaseService
         array $args
     ): ResponseInterface {
         $this->CheckAccess($request, $response);
+        $this->customerAction->allowWith($this->readableParts(CustomerAction::WITH_PERMISSIONS));
 
         $params = $request->getQueryParams();
         $params['path'] = $request->getUri()->getPath();

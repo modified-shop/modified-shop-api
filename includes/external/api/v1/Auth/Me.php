@@ -84,8 +84,7 @@ final class Me
         ResponseInterface $response,
         array $args = []
     ): ResponseInterface {
-        $token = $request->getAttribute('token');
-        $email = is_array($token) ? (string)($token['sub'] ?? '') : '';
+        $customersId = TokenIssuer::customersId($request->getAttribute('token'));
 
         /* Re-resolve identity + access flags fresh from the database on every */
         /* call, rather than trusting the JWT payload, so a revoked account or */
@@ -99,7 +98,7 @@ final class Me
                                   FROM " . TABLE_CUSTOMERS . " c
                                   JOIN `api_access` aa
                                        ON aa.customers_id = c.customers_id
-                                 WHERE c.customers_email_address = '" . xtc_db_input($email) . "'
+                                 WHERE c.customers_id = '" . $customersId . "'
                                  LIMIT 1");
         $row = xtc_db_fetch_array($query);
 

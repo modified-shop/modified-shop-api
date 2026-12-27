@@ -98,11 +98,7 @@ final class TagsAction extends BaseAction
                 $option['languages_id'] = (int)$languages['languages_id'];
             }
 
-            foreach ($option as $key => $value) {
-                if (isset($this->options[$languages['code']][$key])) {
-                    $option[$key] = $this->options[$languages['code']][$key];
-                }
-            }
+            $option = $this->applyInput($option, $this->options[$languages['code']]);
 
             $this->prepareTableOperation(
                 $operations,
@@ -208,11 +204,7 @@ final class TagsAction extends BaseAction
                 $values['languages_id'] = (int)$languages['languages_id'];
             }
 
-            foreach ($values as $key => $value) {
-                if (isset($this->options[$languages['code']][$key])) {
-                    $values[$key] = $this->options[$languages['code']][$key];
-                }
-            }
+            $values = $this->applyInput($values, $this->options[$languages['code']]);
 
             $this->prepareTableOperation(
                 $operations,

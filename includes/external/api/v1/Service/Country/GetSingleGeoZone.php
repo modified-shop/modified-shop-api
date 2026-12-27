@@ -120,6 +120,7 @@ final class GetSingleGeoZone extends BaseService
         array $args
     ): ResponseInterface {
         $this->CheckAccess($request, $response);
+        $this->countryAction->allowWith($this->readableParts(CountryAction::WITH_PERMISSIONS));
 
         $geoZoneId = (int)$args['id'];
         $params = $request->getQueryParams();

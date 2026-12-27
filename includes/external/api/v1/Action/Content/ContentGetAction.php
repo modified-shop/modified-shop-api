@@ -50,11 +50,8 @@ trait ContentGetAction
                 'content_manager' => $this->GetContent($contentGroupId),
             ];
 
-            if (isset($this->options['with'])) {
-                $with = explode(',', $this->options['with']);
-                if (in_array('content', $with) !== false) {
-                    $result['content_manager_content'] = $this->GetContentContent($contentGroupId);
-                }
+            if ($this->includes('content')) {
+                $result['content_manager_content'] = $this->GetContentContent($contentGroupId);
             }
 
             return $result;

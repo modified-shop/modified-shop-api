@@ -26,6 +26,13 @@ final class ManufacturerAction extends BaseAction
     use ManufacturerDeleteAction;
 
     /**
+     * Parts of the "with" option and the permission each of them requires.
+     */
+    public const WITH_PERMISSIONS = [
+        'products' => 'ManufacturerGetManufacturerProducts',
+    ];
+
+    /**
      * Insert a manufacturer by the given options.
      *
      * @param mixed[] $options
@@ -40,6 +47,8 @@ final class ManufacturerAction extends BaseAction
         $this->hydrate($options);
 
         if (isset($this->options[TABLE_MANUFACTURERS])) {
+            $this->checkNewRows(TABLE_MANUFACTURERS_INFO, true);
+
             $manufacturers = $this->InsertUpdateManufacturer(0, $this->options[TABLE_MANUFACTURERS]);
             $manufacturerId = $manufacturers['manufacturers_id'];
         }
@@ -128,11 +137,7 @@ final class ManufacturerAction extends BaseAction
             $manufacturers['date_added'] = 'now()';
         }
 
-        foreach ($manufacturers as $key => $value) {
-            if (isset($this->options[$key])) {
-                $manufacturers[$key] = $this->options[$key];
-            }
-        }
+        $manufacturers = $this->applyInput($manufacturers, $options);
 
         // Input validation
         $this->checkTableData(TABLE_MANUFACTURERS, $manufacturers);
@@ -194,11 +199,7 @@ final class ManufacturerAction extends BaseAction
                     $manufacturers_description['languages_id'] = (int)$languages['languages_id'];
                 }
 
-                foreach ($manufacturers_description as $key => $value) {
-                    if (isset($this->options[$languages['code']][$key])) {
-                        $manufacturers_description[$key] = $this->options[$languages['code']][$key];
-                    }
-                }
+                $manufacturers_description = $this->applyInput($manufacturers_description, $this->options[$languages['code']]);
 
                 $this->prepareTableOperation(
                     $operations,

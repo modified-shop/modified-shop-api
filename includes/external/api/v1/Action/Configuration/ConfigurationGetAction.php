@@ -45,6 +45,10 @@ trait ConfigurationGetAction
         } else {
             $data = [];
             while ($configuration = xtc_db_fetch_array($configuration_query)) {
+                if ($configuration['configuration_value'] != '' && $this->isConfidential($configuration)) {
+                    $configuration['configuration_value'] = null;
+                    $configuration['configuration_value_hidden'] = true;
+                }
                 unset($configuration['use_function']);
                 unset($configuration['set_function']);
 
@@ -54,6 +58,40 @@ trait ConfigurationGetAction
 
         $result = $this->encode_request($data);
         return $result;
+    }
+
+    /**
+     * Whether a configuration entry may hold a credential.
+     *
+     * Modules store passwords, API keys and signing secrets under names of their
+     * own, so for modules only entries known to be harmless count as public.
+     *
+     * @param mixed[] $configuration The configuration row
+     *
+     * @return bool
+     */
+    private function isConfidential(array $configuration): bool
+    {
+        $key = (string)$configuration['configuration_key'];
+        $function = (string)$configuration['set_function'];
+
+        if (strpos($function, 'xtc_cfg_password_field') !== false) {
+            return true;
+        }
+        // One of several given choices.
+        if (preg_match('/^xtc_cfg_(select|pull_down|multi_checkbox|checkbox)/', $function) === 1) {
+            return false;
+        }
+        if ((int)$configuration['configuration_group_id'] === 6 || strpos($key, 'MODULE_') === 0) {
+            return preg_match('/^DEFAULT_|_(STATUS|SORT_ORDER|ALLOWED|ZONE|TAX_CLASS|INSTALLED)$/', $key) !== 1;
+        }
+
+        return preg_match('/_LENGTH$/', $key) !== 1
+            && preg_match(
+                '/SECRET|PASS|PWD|TOKEN|KEY(?!WORD)|HMAC|SALT|PRIVATE|SIGNATURE|CREDENTIAL|CERT|LICEN[CS]E|WEBHOOK'
+                . '|KENNWORT|(^|_)(PIN|PW|AUTH|API)(_|$)/i',
+                $key
+            ) === 1;
     }
 
     /**
@@ -80,11 +118,8 @@ trait ConfigurationGetAction
         } else {
             $configuration = xtc_db_fetch_array($configuration_query);
 
-            if (isset($this->options['with'])) {
-                $with = explode(',', $this->options['with']);
-                if (in_array('configuration', $with) !== false) {
-                    $configuration['configuration'] = $this->GetConfiguration($configurationGroupId);
-                }
+            if ($this->includes('configuration')) {
+                $configuration['configuration'] = $this->GetConfiguration($configurationGroupId);
             }
         }
 

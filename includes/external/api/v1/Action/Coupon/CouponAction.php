@@ -40,6 +40,8 @@ final class CouponAction extends BaseAction
         $this->hydrate($options);
 
         if (isset($this->options[TABLE_COUPONS])) {
+            $this->checkNewRows(TABLE_COUPONS_DESCRIPTION, true);
+
             $coupon = $this->InsertUpdateCoupon(0, $this->options[TABLE_COUPONS]);
             $couponId = $coupon['coupon_id'];
         }
@@ -122,11 +124,7 @@ final class CouponAction extends BaseAction
             $coupon['date_created'] = 'now()';
         }
 
-        foreach ($coupon as $key => $value) {
-            if (isset($this->options[$key])) {
-                $coupon[$key] = $this->options[$key];
-            }
-        }
+        $coupon = $this->applyInput($coupon, $options);
 
         // Input validation
         $this->checkTableData(TABLE_COUPONS, $coupon);
@@ -181,11 +179,7 @@ final class CouponAction extends BaseAction
                 if (xtc_db_num_rows($coupon_description_query) > 0) {
                     $coupon_description = xtc_db_fetch_array($coupon_description_query);
 
-                    foreach ($coupon_description as $key => $value) {
-                        if (isset($this->options[$languages['code']][$key])) {
-                            $coupon_description[$key] = $this->options[$languages['code']][$key];
-                        }
-                    }
+                    $coupon_description = $this->applyInput($coupon_description, $this->options[$languages['code']]);
 
                     $this->prepareTableOperation(
                         $operations,
@@ -199,11 +193,7 @@ final class CouponAction extends BaseAction
                     $coupon_description['coupon_id'] = (int)$couponId;
                     $coupon_description['language_id'] = (int)$languages['languages_id'];
 
-                    foreach ($coupon_description as $key => $value) {
-                        if (isset($this->options[$languages['code']][$key])) {
-                            $coupon_description[$key] = $this->options[$languages['code']][$key];
-                        }
-                    }
+                    $coupon_description = $this->applyInput($coupon_description, $this->options[$languages['code']]);
 
                     $this->prepareTableOperation(
                         $operations,

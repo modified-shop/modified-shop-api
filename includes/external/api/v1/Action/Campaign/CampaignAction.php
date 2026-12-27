@@ -68,11 +68,7 @@ final class CampaignAction extends BaseAction
             $campaign['date_added'] = 'now()';
         }
 
-        foreach ($campaign as $key => $value) {
-            if (isset($this->options[$key])) {
-                $campaign[$key] = $this->options[$key];
-            }
-        }
+        $campaign = $this->applyInput($campaign, $options);
 
         if ($action == 'insert') {
             $check_query = xtc_db_query("SELECT *

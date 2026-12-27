@@ -46,11 +46,14 @@ $settings['logger'] = [
 ];
 
 // Reverse-proxy trust: IPs of proxies/load balancers that sit in front of this
-// API and are allowed to set X-Forwarded-For. Leave empty if the API is
-// reached directly - X-Forwarded-For is otherwise client-supplied and
-// trivially spoofable, and MUST NOT be trusted for rate limiting.
-// Example: ['10.0.0.1', '10.0.0.2']
-$settings['trusted_proxies'] = [];
+// API and are allowed to set X-Forwarded-For and X-Forwarded-Proto. Leave empty
+// if the API is reached directly - both headers are otherwise client-supplied
+// and trivially spoofable, and MUST NOT be trusted for rate limiting or for the
+// HTTPS check. Required when a proxy terminates TLS and talks plain HTTP to the
+// shop: requests are rejected with 403 "HTTPS required" otherwise.
+// This file is replaced by an update, so set them in a file of your own below
+// /includes/extra/configure/: define('API_TRUSTED_PROXIES', '10.0.0.1,10.0.0.2');
+$settings['trusted_proxies'] = defined('API_TRUSTED_PROXIES') ? array_filter(array_map('trim', explode(',', API_TRUSTED_PROXIES))) : [];
 
 // JWT
 $settings['jwt'] = [

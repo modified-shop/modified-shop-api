@@ -23,4 +23,12 @@ final class CountryAction extends BaseAction
 {
     use CountryGetAction;
     use CountryDeleteAction;
+
+    /**
+     * Parts of the "with" option and the permission each of them requires.
+     */
+    public const WITH_PERMISSIONS = [
+        'zones' => 'CountryGetZones',
+        'countries' => true, // no endpoint of its own
+    ];
 }

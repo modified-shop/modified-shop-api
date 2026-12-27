@@ -12,6 +12,27 @@
  * https://www.gnu.org/licenses/gpl-2.0.html
  */
 
+// The shop records the URL in the session and in error logs. A dispatch secret in
+// the query string therefore moves to the header before the shop is loaded.
+if (isset($_GET['secret'])) {
+    if (is_string($_GET['secret']) && empty($_SERVER['HTTP_X_DISPATCH_SECRET'])) {
+        $_SERVER['HTTP_X_DISPATCH_SECRET'] = $_GET['secret'];
+    }
+    unset($_GET['secret'], $_REQUEST['secret'], $_SERVER['argv']);
+
+    $query = http_build_query($_GET);
+    foreach (array('QUERY_STRING', 'REDIRECT_QUERY_STRING') as $name) {
+        if (isset($_SERVER[$name])) {
+            $_SERVER[$name] = $query;
+        }
+    }
+    foreach (array('REQUEST_URI', 'UNENCODED_URL', 'HTTP_X_REWRITE_URL', 'HTTP_X_ORIGINAL_URL') as $name) {
+        if (isset($_SERVER[$name])) {
+            $_SERVER[$name] = explode('?', $_SERVER[$name], 2)[0] . ($query !== '' ? '?' . $query : '');
+        }
+    }
+}
+
 include(dirname(__FILE__) . '/../../includes/application_top_callback.php');
 
 // needed constants

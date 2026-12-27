@@ -62,8 +62,12 @@ final class DhlAction extends BaseAction
             'premium' => ((MODULE_DHL_PREMIUM == 'True') ? true : false),
         ];
 
-        /* Store passed in options overwriting any defaults */
-        $this->hydrate($options);
+        // The shipment class takes over every option as a property, so only the
+        // settings of a label may come from the client.
+        $this->options = array_replace(
+            $this->options,
+            array_intersect_key($options, $this->options + ['weight' => true])
+        );
 
         $dhl = new \DHLBusinessShipment($this->options);
         if (!isset($dhl->weight)) {

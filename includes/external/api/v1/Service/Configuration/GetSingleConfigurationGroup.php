@@ -96,6 +96,7 @@ final class GetSingleConfigurationGroup extends BaseService
         array $args
     ): ResponseInterface {
         $this->CheckAccess($request, $response);
+        $this->configurationAction->allowWith($this->readableParts(ConfigurationAction::WITH_PERMISSIONS));
 
         $configurationGroupId = (int)$args['id'];
         $params = $request->getQueryParams();

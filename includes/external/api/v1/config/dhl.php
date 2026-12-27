@@ -12,8 +12,8 @@
  * https://www.gnu.org/licenses/gpl-2.0.html
  */
 
-// dhl
-$app->get('/dhl/{id:[1-9][0-9]*}', \api\v1\Service\Dhl\GetDhl::class);
+// create dhl
+$app->post('/dhl/{id:[1-9][0-9]*}', \api\v1\Service\Dhl\GetDhl::class);
 
 // delete dhl
 $app->delete('/dhl/{id:[1-9][0-9]*}', \api\v1\Service\Dhl\DeleteDhl::class);

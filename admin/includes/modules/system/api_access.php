@@ -37,7 +37,46 @@ class api_access
 
     public function process($file)
     {
-        //do nothing
+        // called after the module configuration was saved
+        $status_query = xtc_db_query("SELECT configuration_value
+                                        FROM " . TABLE_CONFIGURATION . "
+                                       WHERE configuration_key = 'MODULE_API_ACCESS_STATUS'");
+        $status = xtc_db_fetch_array($status_query);
+        if (isset($status['configuration_value']) && $status['configuration_value'] != 'true') {
+            xtc_db_query("UPDATE `api_refresh_tokens`
+                             SET revoked = 1,
+                                 revoked_at = '" . time() . "'
+                           WHERE revoked = 0");
+            // a new key also ends the access tokens that are still in use
+            xtc_db_query("UPDATE " . TABLE_CONFIGURATION . "
+                             SET configuration_value = '" . bin2hex(random_bytes(32)) . "'
+                           WHERE configuration_key = 'MODULE_API_ACCESS_SECRET'");
+        }
+    }
+
+    // Ends all API access, so that a later installation starts without it
+    private function reset_access()
+    {
+        $statements = array(
+            'api_refresh_tokens' => "DELETE FROM `api_refresh_tokens`",
+            'api_access' => "DELETE FROM `api_access`",
+            'api_event_deliveries' => "UPDATE `api_event_deliveries`
+                                          SET status = 'skipped',
+                                              last_error = 'API module uninstalled',
+                                              updated_at = '" . time() . "'
+                                        WHERE status = 'pending'",
+            'api_subscriptions' => "UPDATE `api_subscriptions`
+                                       SET active = 0,
+                                           disabled_reason = 'API module uninstalled',
+                                           updated_at = '" . time() . "'
+                                     WHERE active = 1",
+        );
+        foreach ($statements as $table => $statement) {
+            // older versions of the module did not create all tables
+            if (xtc_db_num_rows(xtc_db_query("SHOW TABLES LIKE '" . $table . "'")) > 0) {
+                xtc_db_query($statement);
+            }
+        }
     }
 
     public function check()
@@ -147,6 +186,13 @@ class api_access
 
     public function install()
     {
+        // some shop versions run this action by a link, which must not reset the permissions
+        if ($this->check()) {
+            return;
+        }
+
+        $this->reset_access();
+
         xtc_db_query("INSERT INTO " . TABLE_CONFIGURATION . " (configuration_key, configuration_value, configuration_group_id, sort_order, set_function, date_added) VALUES ('MODULE_API_ACCESS_STATUS', 'true',  '6', '1', 'xtc_cfg_select_option(array(\'true\', \'false\'), ', now())");
         xtc_db_query("INSERT INTO " . TABLE_CONFIGURATION . " (configuration_key, configuration_value, configuration_group_id, sort_order, set_function, date_added) VALUES ('MODULE_API_ACCESS_SECRET', '" . bin2hex(random_bytes(32)) . "',  '6', '1', '', now())");
         xtc_db_query("INSERT INTO " . TABLE_CONFIGURATION . " (configuration_key, configuration_value, configuration_group_id, sort_order, set_function, date_added) VALUES ('MODULE_API_ACCESS_WEBHOOKS_STATUS', 'false',  '6', '1', 'xtc_cfg_select_option(array(\'true\', \'false\'), ', now())");
@@ -156,8 +202,6 @@ class api_access
                       `customers_id` int(11) NOT NULL DEFAULT '0',
                       PRIMARY KEY (`customers_id`)
                     )");
-
-        xtc_db_query("INSERT INTO api_access (customers_id) VALUES (1)");
 
         xtc_db_query("CREATE TABLE IF NOT EXISTS `api_refresh_tokens` (
                       `id` int(11) NOT NULL AUTO_INCREMENT,
@@ -244,10 +288,20 @@ class api_access
         }
 
         $this->update();
+
+        // the columns of a previous installation still exist, update() only grants new ones
+        $sql_data_array = array('customers_id' => 1);
+        $columns_query = xtc_db_query("SHOW COLUMNS FROM `api_access` WHERE Field != 'customers_id'");
+        while ($column = xtc_db_fetch_array($columns_query)) {
+            $sql_data_array[$column['Field']] = 1;
+        }
+        xtc_db_perform('api_access', $sql_data_array);
     }
 
     public function remove()
     {
+        $this->reset_access();
+
         xtc_db_query("DELETE FROM " . TABLE_CONFIGURATION . " WHERE configuration_key LIKE 'MODULE_API_ACCESS_%'");
     }
 

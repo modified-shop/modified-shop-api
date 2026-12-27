@@ -31,6 +31,21 @@ final class ProductAction extends BaseAction
     use ProductDeleteAction;
 
     /**
+     * Parts of the "with" option and the permission each of them requires.
+     */
+    public const WITH_PERMISSIONS = [
+        'categories' => 'ProductGetProductCategories',
+        'images' => 'ProductGetProductImages',
+        'xsell' => 'ProductGetProductXsell',
+        'attributes' => 'ProductGetProductAttributes',
+        'tags' => 'ProductGetProductTags',
+        'content' => 'ProductGetProductContent',
+        'offer' => 'ProductGetProductPersonalOffer',
+        'specials' => 'ProductGetProductSpecials',
+        'reviews' => 'ProductGetProductReviews',
+    ];
+
+    /**
      * @var mixed[]
      */
     protected $images_type_array = [
@@ -56,6 +71,9 @@ final class ProductAction extends BaseAction
         $this->hydrate($options);
 
         if (isset($this->options[TABLE_PRODUCTS])) {
+            $this->checkNewRows(TABLE_PRODUCTS_DESCRIPTION, true);
+            $this->checkNewRows(TABLE_PRODUCTS_TO_CATEGORIES, false);
+
             $products = $this->InsertUpdateProduct(0, $this->options[TABLE_PRODUCTS]);
             $productId = $products['products_id'];
         }
@@ -147,11 +165,7 @@ final class ProductAction extends BaseAction
             $products['products_date_added'] = 'now()';
         }
 
-        foreach ($products as $key => $value) {
-            if (isset($this->options[$key])) {
-                $products[$key] = $this->options[$key];
-            }
-        }
+        $products = $this->applyInput($products, $options);
 
         // Input validation
         $this->checkTableData(TABLE_PRODUCTS, $products);
@@ -213,11 +227,7 @@ final class ProductAction extends BaseAction
                     $products_description['language_id'] = (int)$languages['languages_id'];
                 }
 
-                foreach ($products_description as $key => $value) {
-                    if (isset($this->options[$languages['code']][$key])) {
-                        $products_description[$key] = $this->options[$languages['code']][$key];
-                    }
-                }
+                $products_description = $this->applyInput($products_description, $this->options[$languages['code']]);
 
                 $this->prepareTableOperation(
                     $operations,
@@ -275,11 +285,7 @@ final class ProductAction extends BaseAction
                     $categories['products_id'] = (int)$productId;
                 }
 
-                foreach ($categories as $key => $value) {
-                    if (isset($this->options[$key])) {
-                        $categories[$key] = $this->options[$key];
-                    }
-                }
+                $categories = $this->applyInput($categories, $options);
 
                 // Input validation
                 $this->checkTableData(TABLE_PRODUCTS_TO_CATEGORIES, $categories);
@@ -390,11 +396,7 @@ final class ProductAction extends BaseAction
                 $images['products_id'] = (int)$productId;
             }
 
-            foreach ($images as $key => $value) {
-                if (isset($this->options[$key])) {
-                    $images[$key] = $this->options[$key];
-                }
-            }
+            $images = $this->applyInput($images, $options);
 
             // Input validation
             $this->checkTableData(TABLE_PRODUCTS_IMAGES, $images);
@@ -479,11 +481,7 @@ final class ProductAction extends BaseAction
                     $image_description['language_id'] = (int)$languages['languages_id'];
                 }
 
-                foreach ($image_description as $key => $value) {
-                    if (isset($this->options[$languages['code']][$key])) {
-                        $image_description[$key] = $this->options[$languages['code']][$key];
-                    }
-                }
+                $image_description = $this->applyInput($image_description, $this->options[$languages['code']]);
 
                 $this->prepareTableOperation(
                     $operations,
@@ -541,11 +539,7 @@ final class ProductAction extends BaseAction
                     $xsell['products_id'] = (int)$productId;
                 }
 
-                foreach ($xsell as $key => $value) {
-                    if (isset($this->options[$key])) {
-                        $xsell[$key] = $this->options[$key];
-                    }
-                }
+                $xsell = $this->applyInput($xsell, $options);
 
                 // Input validation
                 $this->checkTableData(TABLE_PRODUCTS_XSELL, $xsell);
@@ -626,11 +620,7 @@ final class ProductAction extends BaseAction
                     $attributes['products_id'] = (int)$productId;
                 }
 
-                foreach ($attributes as $key => $value) {
-                    if (isset($this->options[$key])) {
-                        $attributes[$key] = $this->options[$key];
-                    }
-                }
+                $attributes = $this->applyInput($attributes, $options);
 
                 // Input validation
                 $this->checkTableData(TABLE_PRODUCTS_ATTRIBUTES, $attributes);
@@ -704,11 +694,7 @@ final class ProductAction extends BaseAction
                     $tags['products_id'] = (int)$productId;
                 }
 
-                foreach ($tags as $key => $value) {
-                    if (isset($this->options[$key])) {
-                        $tags[$key] = $this->options[$key];
-                    }
-                }
+                $tags = $this->applyInput($tags, $options);
 
                 // Input validation
                 $this->checkTableData(TABLE_PRODUCTS_TAGS, $tags);
@@ -775,11 +761,7 @@ final class ProductAction extends BaseAction
                     $content['languages_id'] = (int)$languages['languages_id'];
                 }
 
-                foreach ($content as $key => $value) {
-                    if (isset($this->options[$languages['code']][$key])) {
-                        $content[$key] = $this->options[$languages['code']][$key];
-                    }
-                }
+                $content = $this->applyInput($content, $this->options[$languages['code']]);
 
                 $this->prepareTableOperation(
                     $operations,
@@ -869,11 +851,7 @@ final class ProductAction extends BaseAction
                 $specials['specials_date_added'] = 'now()';
             }
 
-            foreach ($specials as $key => $value) {
-                if (isset($this->options[$key])) {
-                    $specials[$key] = $this->options[$key];
-                }
-            }
+            $specials = $this->applyInput($specials, $options);
 
             // Input validation
             $this->checkTableData(TABLE_SPECIALS, $specials);
@@ -933,11 +911,7 @@ final class ProductAction extends BaseAction
                     $personal_offer['products_id'] = (int)$productId;
                 }
 
-                foreach ($personal_offer as $key => $value) {
-                    if (isset($this->options[$key])) {
-                        $personal_offer[$key] = $this->options[$key];
-                    }
-                }
+                $personal_offer = $this->applyInput($personal_offer, $options);
 
                 // Input validation
                 $this->checkTableData(TABLE_PERSONAL_OFFERS_BY . $statusId, $personal_offer);

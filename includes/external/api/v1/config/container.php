@@ -27,6 +27,8 @@ use Tuupola\Middleware\JwtAuthentication;
 use api\v1\Auth\Authentication;
 use api\v1\Auth\RateLimitMiddleware;
 use api\v1\Auth\TokenIssuer;
+use api\v1\Middleware\HttpsMiddleware;
+use api\v1\Middleware\ModuleStatusMiddleware;
 use api\v1\Middleware\PositiveIntegerPathMiddleware;
 use api\v1\Utility\LoggerHandler;
 use api\v1\Utility\ErrorHandler;
@@ -54,6 +56,12 @@ return [
         $trustedProxies = (array)($container->get('settings')['trusted_proxies'] ?? []);
 
         return new RateLimitMiddleware($container->get(ResponseFactoryInterface::class), $trustedProxies);
+    },
+
+    'login_rate_limit' => function (ContainerInterface $container) {
+        $trustedProxies = (array)($container->get('settings')['trusted_proxies'] ?? []);
+
+        return new RateLimitMiddleware($container->get(ResponseFactoryInterface::class), $trustedProxies, true);
     },
 
     PositiveIntegerPathMiddleware::class => function (ContainerInterface $container) {
@@ -108,19 +116,21 @@ return [
         return new BasePathMiddleware($container->get(App::class));
     },
 
-    Authentication::class => function (ContainerInterface $container) {
-        return new Authentication([
-            'error' => function ($response, $arguments) {
-                $data = [
-                    'error' => [
-                        'message' => $arguments['message']
-                    ]
-                ];
+    HttpsMiddleware::class => function (ContainerInterface $container) {
+        $trustedProxies = (array)($container->get('settings')['trusted_proxies'] ?? []);
 
-                $response->getBody()->write((string)json_encode($data));
-                return $response->withHeader('Content-Type', 'application/json');
-            }
-        ]);
+        return new HttpsMiddleware($container->get(ResponseFactoryInterface::class), $trustedProxies, HTTP_SERVER);
+    },
+
+    ModuleStatusMiddleware::class => function (ContainerInterface $container) {
+        return new ModuleStatusMiddleware($container->get(ResponseFactoryInterface::class));
+    },
+
+    Authentication::class => function (ContainerInterface $container) {
+        return new Authentication(
+            $container->get(ResponseFactoryInterface::class),
+            $container->get(LoggerHandler::class)
+        );
     },
 
     JwtAuthentication::class => function (ContainerInterface $container) {
@@ -133,6 +143,9 @@ return [
 
         return new JwtAuthentication([
             'secret' => MODULE_API_ACCESS_SECRET,
+            // HttpsMiddleware enforces HTTPS for all routes and also knows the
+            // trusted proxies; the check here would only see the Host header.
+            'secure' => false,
             'error' => function ($response, $arguments) {
                 $data = [
                     'error' => [

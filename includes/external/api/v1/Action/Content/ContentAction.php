@@ -26,6 +26,13 @@ final class ContentAction extends BaseAction
     use ContentDeleteAction;
 
     /**
+     * Parts of the "with" option and the permission each of them requires.
+     */
+    public const WITH_PERMISSIONS = [
+        'content' => 'ContentGetContentContent',
+    ];
+
+    /**
      * Insert an content by the given options.
      *
      * @param mixed[] $options
@@ -79,11 +86,7 @@ final class ContentAction extends BaseAction
             if (xtc_db_num_rows($content_query) > 0) {
                 $content = xtc_db_fetch_array($content_query);
 
-                foreach ($content as $key => $value) {
-                    if (isset($this->options[$languages['code']][$key])) {
-                        $content[$key] = $this->options[$languages['code']][$key];
-                    }
-                }
+                $content = $this->applyInput($content, $this->options[$languages['code']]);
 
                 $this->prepareTableOperation(
                     $operations,
@@ -97,11 +100,7 @@ final class ContentAction extends BaseAction
                 $content['content_group'] = (int)$contentGroupId;
                 $content['languages_id'] = (int)$languages['languages_id'];
 
-                foreach ($content as $key => $value) {
-                    if (isset($this->options[$languages['code']][$key])) {
-                        $content[$key] = $this->options[$languages['code']][$key];
-                    }
-                }
+                $content = $this->applyInput($content, $this->options[$languages['code']]);
 
                 $this->prepareTableOperation(
                     $operations,
@@ -172,11 +171,7 @@ final class ContentAction extends BaseAction
                     $content['languages_id'] = (int)$languages['languages_id'];
                 }
 
-                foreach ($content as $key => $value) {
-                    if (isset($this->options[$languages['code']][$key])) {
-                        $content[$key] = $this->options[$languages['code']][$key];
-                    }
-                }
+                $content = $this->applyInput($content, $this->options[$languages['code']]);
 
                 $this->prepareTableOperation(
                     $operations,

@@ -38,7 +38,10 @@ use OpenApi\Attributes as OA;
                         property: 'customers',
                         type: 'object',
                         description: 'Columns of the customers database table. The exact set is '
-                            . 'installation-specific; discover it via GET /api/v1/schema/customers.'
+                            . 'installation-specific; discover it via GET /api/v1/schema/customers. '
+                            . 'customers_password takes the plain password, which the shop stores hashed, '
+                            . 'or a hash created with password_hash(). Other columns for the login and '
+                            . 'account verification are ignored.'
                     ),
                     new OA\Property(
                         property: 'customers_info',
@@ -60,6 +63,18 @@ use OpenApi\Attributes as OA;
         new OA\Response(
             response: 201,
             description: 'customer data',
+        ),
+        new OA\Response(
+            response: 400,
+            description: 'value not allowed'
+        ),
+        new OA\Response(
+            response: 403,
+            description: 'admin group not allowed'
+        ),
+        new OA\Response(
+            response: 409,
+            description: 'email address already in use'
         )
     ],
     security: [

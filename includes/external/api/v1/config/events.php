@@ -15,4 +15,5 @@
 // webhook dispatch trigger for the hosting cron; authenticated by the static
 // cron secret inside the handler, so it lives outside the JWT route group.
 // GET and POST are both accepted because some cron UIs can only send GET.
-$app->map(['GET', 'POST'], '/v1/events/dispatch', \api\v1\Webhook\DispatchEndpoint::class);
+$app->map(['GET', 'POST'], '/v1/events/dispatch', \api\v1\Webhook\DispatchEndpoint::class)
+    ->add(\api\v1\Middleware\ModuleStatusMiddleware::class);

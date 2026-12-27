@@ -25,8 +25,9 @@ use OpenApi\Attributes as OA;
     description: 'Revoke a refresh token. The access token is short-lived and self-expires, so a '
         . 'logout revokes the refresh token: send it as a request header (refresh_token) or as a '
         . 'form field (refresh_token). Set the optional "all" flag to revoke every refresh token of '
-        . 'the account (log out on all devices). The call is idempotent and always succeeds when a '
-        . 'token is supplied, whether or not it was still valid.',
+        . 'the account (log out on all devices); this requires a refresh token that is still valid. '
+        . 'Without the flag the call is idempotent and also succeeds for a token that was not valid '
+        . 'anymore.',
     operationId: 'oauthLogout',
     security: [],
     requestBody: new OA\RequestBody(
@@ -58,6 +59,10 @@ use OpenApi\Attributes as OA;
         new OA\Response(
             response: 400,
             description: 'No refresh token supplied'
+        ),
+        new OA\Response(
+            response: 401,
+            description: 'The "all" flag was set, but the refresh token is not valid anymore'
         )
     ]
 )]
@@ -88,16 +93,7 @@ final class Logout
         /* Ensures the module is installed (throws otherwise). */
         TokenIssuer::secret();
 
-        $body = (array)$request->getParsedBody();
-
-        /* The refresh token may be sent as a request header or as a body field. */
-        $refresh = "";
-        if ($header = $request->getHeaderLine("refresh_token")) {
-            $refresh = $header;
-        }
-        if ($refresh === "" && isset($body["refresh_token"])) {
-            $refresh = (string)$body["refresh_token"];
-        }
+        $refresh = RequestField::read($request, 'refresh_token');
 
         if ($refresh === "") {
             $data = ['error' => ['message' => 'refresh_token required']];
@@ -106,24 +102,22 @@ final class Logout
         }
 
         /* Whether to revoke every session of the account (all devices). */
-        $all = false;
-        if ($header = $request->getHeaderLine("all")) {
-            $all = in_array(strtolower($header), ['1', 'true', 'yes'], true);
-        }
-        if (!$all && isset($body["all"])) {
-            $all = in_array(strtolower((string)$body["all"]), ['1', 'true', 'yes'], true);
-        }
+        $all = in_array(strtolower(RequestField::read($request, 'all')), ['1', 'true', 'yes'], true);
 
         $repository = new RefreshTokenRepository();
-        $row = $repository->findByToken($refresh);
 
-        /* Idempotent: revoke whatever the token maps to, if anything. */
-        if ($row !== null) {
-            if ($all) {
-                $repository->revokeAllForCustomer((int)$row['customers_id']);
-            } else {
-                $repository->revokeById((int)$row['id']);
+        if ($all) {
+            /* Ending the other sessions takes a token that is still valid. */
+            $row = $repository->findByToken($refresh);
+            if ($row === null || (int)$row['revoked'] === 1 || (int)$row['expires_at'] <= time()) {
+                $data = ['error' => ['message' => 'Invalid refresh token']];
+                $response->getBody()->write((string)json_encode($data));
+                return $response->withHeader('Content-Type', 'application/json')->withStatus(401);
             }
+            $repository->revokeAllForCustomer((int)$row['customers_id']);
+        } else {
+            /* Idempotent: an unknown or already revoked token is fine. */
+            $repository->revoke($refresh);
         }
 
         $response->getBody()->write((string)json_encode(['success' => true]));

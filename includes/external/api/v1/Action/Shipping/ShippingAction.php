@@ -69,11 +69,7 @@ final class ShippingAction extends BaseAction
             $carrier = $this->getDefaultTableValues(TABLE_CARRIERS);
         }
 
-        foreach ($carrier as $key => $value) {
-            if (isset($this->options[$key])) {
-                $carrier[$key] = $this->options[$key];
-            }
-        }
+        $carrier = $this->applyInput($carrier, $options);
 
         if ($action == 'insert') {
             $check_query = xtc_db_query("SELECT *
@@ -169,11 +165,7 @@ final class ShippingAction extends BaseAction
                 $shipping_status['language_id'] = (int)$languages['languages_id'];
             }
 
-            foreach ($shipping_status as $key => $value) {
-                if (isset($this->options[$languages['code']][$key])) {
-                    $shipping_status[$key] = $this->options[$languages['code']][$key];
-                }
-            }
+            $shipping_status = $this->applyInput($shipping_status, $this->options[$languages['code']]);
 
             $this->prepareTableOperation(
                 $operations,

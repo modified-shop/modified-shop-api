@@ -16,6 +16,7 @@ namespace api\v1\Service\Webhook;
 
 use api\v1\Service\BaseService;
 use api\v1\Action\Webhook\WebhookAction;
+use api\v1\Auth\TokenIssuer;
 use api\v1\Utility\Responder;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -130,8 +131,7 @@ final class UpdateSubscription extends BaseService
     ): ResponseInterface {
         $this->CheckAccess($request, $response);
 
-        $token = $request->getAttribute('token');
-        $customersId = $this->webhookAction->ResolveCustomersId((string)($token['sub'] ?? ''));
+        $customersId = TokenIssuer::customersId($request->getAttribute('token'));
         $subscriptionId = (int)$args['id'];
         $data = (array)$request->getParsedBody();
 

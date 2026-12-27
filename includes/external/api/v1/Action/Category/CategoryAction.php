@@ -26,6 +26,13 @@ final class CategoryAction extends BaseAction
     use CategoryDeleteAction;
 
     /**
+     * Parts of the "with" option and the permission each of them requires.
+     */
+    public const WITH_PERMISSIONS = [
+        'products' => 'CategoryGetCategoryProducts',
+    ];
+
+    /**
      * @var mixed[]
      */
     protected $images_type_array = [
@@ -49,6 +56,8 @@ final class CategoryAction extends BaseAction
         $this->hydrate($options);
 
         if (isset($this->options[TABLE_CATEGORIES])) {
+            $this->checkNewRows(TABLE_CATEGORIES_DESCRIPTION, true);
+
             $categories = $this->InsertUpdateCategory(0, $this->options[TABLE_CATEGORIES]);
             $categoryId = $categories['categories_id'];
         }
@@ -137,11 +146,7 @@ final class CategoryAction extends BaseAction
             $categories['date_added'] = 'now()';
         }
 
-        foreach ($categories as $key => $value) {
-            if (isset($this->options[$key])) {
-                $categories[$key] = $this->options[$key];
-            }
-        }
+        $categories = $this->applyInput($categories, $options);
 
         // Input validation
         $this->checkTableData(TABLE_CATEGORIES, $categories);
@@ -196,11 +201,7 @@ final class CategoryAction extends BaseAction
                 if (xtc_db_num_rows($categories_description_query) > 0) {
                     $categories_description = xtc_db_fetch_array($categories_description_query);
 
-                    foreach ($categories_description as $key => $value) {
-                        if (isset($this->options[$languages['code']][$key])) {
-                            $categories_description[$key] = $this->options[$languages['code']][$key];
-                        }
-                    }
+                    $categories_description = $this->applyInput($categories_description, $this->options[$languages['code']]);
 
                     $this->prepareTableOperation(
                         $operations,
@@ -214,11 +215,7 @@ final class CategoryAction extends BaseAction
                     $categories_description['categories_id'] = (int)$categoryId;
                     $categories_description['language_id'] = (int)$languages['languages_id'];
 
-                    foreach ($categories_description as $key => $value) {
-                        if (isset($this->options[$languages['code']][$key])) {
-                            $categories_description[$key] = $this->options[$languages['code']][$key];
-                        }
-                    }
+                    $categories_description = $this->applyInput($categories_description, $this->options[$languages['code']]);
 
                     $this->prepareTableOperation(
                         $operations,
@@ -276,11 +273,7 @@ final class CategoryAction extends BaseAction
                     $products['categories_id'] = (int)$categoryId;
                 }
 
-                foreach ($products as $key => $value) {
-                    if (isset($this->options[$key])) {
-                        $products[$key] = $this->options[$key];
-                    }
-                }
+                $products = $this->applyInput($products, $options);
 
                 // Input validation
                 $this->checkTableData(TABLE_PRODUCTS_TO_CATEGORIES, $products);

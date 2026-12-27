@@ -45,12 +45,12 @@ trait NewsletterGetAction
         } else {
             $newsletter = xtc_db_fetch_array($newsletter_query);
 
-            if (isset($this->options['with'])) {
-                $with = explode(',', $this->options['with']);
-                if (in_array('history', $with) !== false) {
-                    $this->throw_exception = false;
-                    $newsletter['history'] = $this->GetSingleNewsletterRecipientsHistory($newsletter['customers_email_address']);
-                }
+            // Proves access to the mailbox, so it confirms or cancels the subscription.
+            unset($newsletter['mail_key']);
+
+            if ($this->includes('history')) {
+                $this->throw_exception = false;
+                $newsletter['history'] = $this->GetSingleNewsletterRecipientsHistory($newsletter['customers_email_address']);
             }
         }
 

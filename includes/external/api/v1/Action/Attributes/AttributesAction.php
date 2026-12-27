@@ -100,11 +100,7 @@ final class AttributesAction extends BaseAction
                 $option['language_id'] = (int)$languages['languages_id'];
             }
 
-            foreach ($option as $key => $value) {
-                if (isset($this->options[$languages['code']][$key])) {
-                    $option[$key] = $this->options[$languages['code']][$key];
-                }
-            }
+            $option = $this->applyInput($option, $this->options[$languages['code']]);
 
             $this->prepareTableOperation(
                 $operations,
@@ -192,11 +188,7 @@ final class AttributesAction extends BaseAction
                 $values['language_id'] = (int)$languages['languages_id'];
             }
 
-            foreach ($values as $key => $value) {
-                if (isset($this->options[$languages['code']][$key])) {
-                    $values[$key] = $this->options[$languages['code']][$key];
-                }
-            }
+            $values = $this->applyInput($values, $this->options[$languages['code']]);
 
             $this->prepareTableOperation(
                 $operations,
@@ -241,11 +233,7 @@ final class AttributesAction extends BaseAction
                 $option['products_options_id'] = $optionId;
             }
 
-            foreach ($option as $key => $value) {
-                if (isset($this->options[$key])) {
-                    $option[$key] = $this->options[$key];
-                }
-            }
+            $option = $this->applyInput($option, $options);
 
             // Input validation
             $this->checkTableData(TABLE_PRODUCTS_OPTIONS_VALUES_TO_PRODUCTS_OPTIONS, $option);

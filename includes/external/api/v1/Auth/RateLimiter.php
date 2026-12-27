@@ -63,6 +63,11 @@ final class RateLimiter
     /**
      * Record a failed attempt, locking the key once the threshold is hit.
      *
+     * One statement does it all, so concurrent failures cannot overwrite each
+     * other's count. MySQL evaluates the assignments in order and later ones see
+     * earlier results: blocked_until needs the previous attempts and both need
+     * the previous window_start, which therefore comes last.
+     *
      * @param string $key The throttle key
      * @param int $maxAttempts Failures allowed within the window before lockout
      * @param int $window Sliding window length in seconds
@@ -73,39 +78,16 @@ final class RateLimiter
     public function registerFailure(string $key, int $maxAttempts, int $window, int $lockout): void
     {
         $now = time();
-        $row = self::row($key);
+        $blockedUntil = $now + $lockout;
+        $expired = $now - $window;
 
-        /* First failure for this key. */
-        if ($row === null) {
-            $sql_data_array = [
-                'rl_key' => $key,
-                'attempts' => 1,
-                'window_start' => $now,
-                'blocked_until' => 0,
-            ];
-            xtc_db_perform('api_rate_limit', $sql_data_array);
-            return;
-        }
-
-        /* Window elapsed: start a fresh count. */
-        if ($now - (int)$row['window_start'] > $window) {
-            xtc_db_query("UPDATE `api_rate_limit`
-                             SET attempts = 1,
-                                 window_start = '" . $now . "',
-                                 blocked_until = 0
-                           WHERE rl_key = '" . xtc_db_input($key) . "'");
-            return;
-        }
-
-        $attempts = (int)$row['attempts'] + 1;
-        $blockedUntil = ($attempts >= $maxAttempts)
-            ? $now + $lockout
-            : (int)$row['blocked_until'];
-
-        xtc_db_query("UPDATE `api_rate_limit`
-                         SET attempts = '" . (int)$attempts . "',
-                             blocked_until = '" . (int)$blockedUntil . "'
-                       WHERE rl_key = '" . xtc_db_input($key) . "'");
+        xtc_db_query("INSERT INTO `api_rate_limit` (rl_key, attempts, window_start, blocked_until)
+                           VALUES ('" . xtc_db_input($key) . "', 1, '" . $now . "', '" . ($maxAttempts <= 1 ? $blockedUntil : 0) . "')
+          ON DUPLICATE KEY UPDATE blocked_until = IF(IF(window_start < " . $expired . ", 0, attempts) + 1 >= " . $maxAttempts . ",
+                                                     " . $blockedUntil . ",
+                                                     IF(blocked_until > " . $now . ", blocked_until, 0)),
+                                  attempts = IF(window_start < " . $expired . ", 1, attempts + 1),
+                                  window_start = IF(window_start < " . $expired . ", " . $now . ", window_start)");
     }
 
     /**

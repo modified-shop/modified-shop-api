@@ -25,6 +25,13 @@ final class NewsletterAction extends BaseAction
     use NewsletterDeleteAction;
 
     /**
+     * Parts of the "with" option and the permission each of them requires.
+     */
+    public const WITH_PERMISSIONS = [
+        'history' => 'NewsletterGetSingleNewsletterRecipientsHistory',
+    ];
+
+    /**
      * Insert an newsletter by the given options.
      *
      * @param mixed[] $options
@@ -67,11 +74,7 @@ final class NewsletterAction extends BaseAction
             $newsletter['date_added'] = 'now()';
         }
 
-        foreach ($newsletter as $key => $value) {
-            if (isset($this->options[$key])) {
-                $newsletter[$key] = $this->options[$key];
-            }
-        }
+        $newsletter = $this->applyInput($newsletter, $options);
 
         if ($action == 'insert') {
             $check_query = xtc_db_query("SELECT *

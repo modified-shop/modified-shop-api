@@ -115,8 +115,8 @@ Access is granted per customer account in the shop backend (**Customers → API 
    curl -X POST https://your-shop.tld/api/v1/oauth/refresh \
      -H "refresh_token: <opaque-token>"
    ```
-   The response has the same shape as `/v1/oauth`. Refresh tokens are **rotated**: each refresh invalidates the presented token and returns a new one, so always store the latest `refresh_token`. Tokens are stored only as a hash in the shop database and can be revoked; a refresh is rejected if the account no longer exists or its API access was removed.
-4. **Log out** - revoke a refresh token via `POST /v1/oauth/logout` (the token itself is the proof of possession, so no credentials are needed). Add the `all` flag to revoke every refresh token of the account (log out on all devices):
+   The response has the same shape as `/v1/oauth`. Refresh tokens are **rotated**: each refresh invalidates the presented token and returns a new one, so always store the latest `refresh_token`. Tokens are stored only as a hash in the shop database and can be revoked; a refresh is rejected if the account no longer exists, its API access was removed or its password was changed after the token was issued. Of several parallel refreshes with the same token only one succeeds, so refresh from one place at a time.
+4. **Log out** - revoke a refresh token via `POST /v1/oauth/logout` (the token itself is the proof of possession, so no credentials are needed). Add the `all` flag to revoke every refresh token of the account (log out on all devices); this requires a refresh token that is still valid:
    ```bash
    # revoke this session
    curl -X POST https://your-shop.tld/api/v1/oauth/logout \
@@ -126,11 +126,43 @@ Access is granted per customer account in the shop backend (**Customers → API 
    curl -X POST https://your-shop.tld/api/v1/oauth/logout \
      -H "refresh_token: <opaque-token>" -H "all: true"
    ```
-   The call is idempotent and returns `{"success": true}` whenever a token is supplied. The access token is stateless and simply expires on its own after 10 minutes.
+   Without `all` the call is idempotent and returns `{"success": true}` whenever a token is supplied; with `all` an expired or already used token is answered with `401`. The access token is stateless and simply expires on its own after 10 minutes.
 
 In the interactive docs you can skip the manual steps: click **Authorize**, enter the customer's username and password, and Swagger UI fetches the token and attaches it to every request automatically.
 
-HTTPS is required in production; only `localhost`/`127.0.0.1` are allowed over plain HTTP.
+Switching the module off (**Modules → System → API Access**) locks the API immediately: the login, the refresh, all data endpoints and the webhook dispatcher answer with `503`, all refresh tokens are revoked and the signing key is renewed. After switching it on again, every client has to log in again. Uninstalling the module also removes all permissions and deactivates the webhook subscriptions.
+
+### HTTPS and reverse proxies
+
+HTTPS is required for every endpoint. Plain HTTP is answered with `403` (`HTTPS required`), except for a development shop that is configured as `localhost`/`127.0.0.1` (`HTTP_SERVER` in the shop configuration) and called on the machine itself. A cron job on the server of a live shop therefore has to use the `https` URL or `bin/dispatch.php` as well.
+
+If a reverse proxy or load balancer terminates TLS and talks plain HTTP to the shop, add its IP address in a file of your own below `/includes/extra/configure/`, which updates leave untouched. The headers `X-Forwarded-Proto` and `X-Forwarded-For` are only read from these addresses. List single IP addresses separated by commas; address ranges are not supported:
+
+```php
+<?php
+// /includes/extra/configure/api_proxies.php
+define('API_TRUSTED_PROXIES', '10.0.0.1,10.0.0.2');
+```
+
+## Permissions
+
+Every endpoint has its own permission, set per account in **Customers → API Access**. After an update of the API, press **Update** in the module settings (**Modules → System → API Access**) to add the permissions of new endpoints, then grant them where needed.
+
+- **`with` option:** each part requires the permission of the endpoint that returns the same data. `GET /v1/customers/1?with=memo`, for example, requires *CustomerGetCustomerMemos*. Parts without permission are left out of the response.
+- **Shop administrators** cannot be changed or deleted through the API, including their addresses, memos and other data, and no account can be turned into one.
+- **Accounts with API access** keep their email address and password; both can only be changed in the shop.
+
+## Data Rules
+
+- **Customers:** responses contain a fixed list of columns. Password hashes, reset and verification keys and columns added by other modules are not returned, and are ignored when sent.
+- **Passwords:** send `customers_password` when creating a customer (plain text, or a hash created by PHP's `password_hash()`); the shop stores a hash. Use `PUT /v1/customers/{id}/password` to change it.
+- **HTML** is only accepted in columns meant for it, such as descriptions and content texts. Other columns accept plain text and simple formatting tags without attributes (e.g. `<b>`), `<span>` with `class` and `style`, and email addresses in angle brackets; anything else is answered with `400`. This includes a `<` directly followed by a letter, so write `a < b` instead of `a<b`.
+- **Scripts** (script tags, event attributes such as `onclick`, `javascript:` links) are rejected in HTML columns too, unless the shop allows them by defining `ADMIN_ALLOW_SCRIPT_CONTENT` as `true` in a file below `/includes/extra/configure/`.
+- **Links and tracking numbers** must not contain quotation marks, apostrophes, backslashes or angle brackets (in links use the encoded form, e.g. `%27`), and links must not use `javascript:`, `data:` or `vbscript:`.
+- **Unchanged values:** a value sent back as it was read is always accepted and stays as stored.
+- **File names** (images, downloads, content files) must not contain a path or start with a dot. The same applies to names of payment, shipping and order total modules.
+- **Configuration:** values that are or may be confidential are returned as `"configuration_value": null` together with `"configuration_value_hidden": true`. Module settings are hidden by default, as every module names its credentials differently; readable are choices from a list and common entries such as the status, sort order, zone and tax class.
+- **DHL labels** are created with `POST /v1/dhl/{id}`.
 
 ## Endpoints Overview
 
@@ -169,8 +201,8 @@ Instead of polling, external systems (ERPs, apps) can subscribe to shop events a
    ```
    */5 * * * * curl -fsS -H "X-Dispatch-Secret: <cron-secret>" https://your-shop.tld/api/v1/events/dispatch >/dev/null
    ```
-   The secret may alternatively be passed as `?secret=` query parameter for cron panels that cannot set headers - prefer the header, query strings end up in server access logs. Hosts that can run PHP directly can use `includes/external/api/v1/bin/dispatch.php` instead. Concurrent runs are safe (a database lock makes extra calls no-ops).
-3. Grant the `Webhook*` permissions to the API account (**Customers → API Access**). Subscribing to an event additionally requires the matching read permission (e.g. `order.created` requires *OrderGetOrders*) - `GET /v1/webhooks/event_types` shows all event types and whether the account may subscribe.
+   Passing the secret as `?secret=` query parameter still works for cron panels that cannot set headers, but is deprecated: query strings end up in server access logs. Hosts that can run PHP directly can use `includes/external/api/v1/bin/dispatch.php` instead. Concurrent runs are safe (a database lock makes extra calls no-ops).
+3. Grant the `Webhook*` permissions to the API account (**Customers → API Access**). Subscribing to an event additionally requires the matching read permission (e.g. `order.created` requires *OrderGetOrders*), and events are only delivered while the account still has it - `GET /v1/webhooks/event_types` shows all event types and whether the account may subscribe.
 
 ### Subscribing (consumer side)
 
@@ -180,7 +212,7 @@ curl -X POST https://your-shop.tld/api/v1/webhooks \
   -d '{"url": "https://erp.example.com/hooks/shop", "event_types": ["order.created"]}'
 ```
 
-The URL must be `https` and publicly reachable. The response contains the signing `secret` **exactly once** - store it immediately, it cannot be retrieved again (create a new subscription if it is lost). Manage subscriptions via `GET/PUT/DELETE /v1/webhooks/{id}`; `GET /v1/webhooks/{id}/deliveries` shows the recent delivery attempts with status and errors for debugging.
+The URL must be `https` and publicly reachable; international host names have to be given in their punycode form. Redirects are not followed. The response contains the signing `secret` **exactly once** - store it immediately, it cannot be retrieved again (create a new subscription if it is lost). Manage subscriptions via `GET/PUT/DELETE /v1/webhooks/{id}`; `GET /v1/webhooks/{id}/deliveries` shows the recent delivery attempts with status and errors for debugging.
 
 ### Receiving and verifying deliveries
 

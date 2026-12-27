@@ -50,20 +50,17 @@ trait OrderGetAction
                 'orders' => $this->GetOrder($orderId),
             ];
 
-            if (isset($this->options['with'])) {
-                $with = explode(',', $this->options['with']);
-                if (in_array('products', $with) !== false) {
-                    $result['orders_products'] = $this->GetOrderProducts($orderId);
-                }
-                if (in_array('history', $with) !== false) {
-                    $result['orders_status_history'] = $this->GetOrderStatusHistory($orderId);
-                }
-                if (in_array('total', $with) !== false) {
-                    $result['orders_total'] = $this->GetOrderTotal($orderId);
-                }
-                if (in_array('tracking', $with) !== false) {
-                    $result['orders_tracking'] = $this->GetOrderTracking($orderId);
-                }
+            if ($this->includes('products')) {
+                $result['orders_products'] = $this->GetOrderProducts($orderId);
+            }
+            if ($this->includes('history')) {
+                $result['orders_status_history'] = $this->GetOrderStatusHistory($orderId);
+            }
+            if ($this->includes('total')) {
+                $result['orders_total'] = $this->GetOrderTotal($orderId);
+            }
+            if ($this->includes('tracking')) {
+                $result['orders_tracking'] = $this->GetOrderTracking($orderId);
             }
 
             return $result;

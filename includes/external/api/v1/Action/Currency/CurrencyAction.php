@@ -70,11 +70,7 @@ final class CurrencyAction extends BaseAction
             $currency = $this->getDefaultTableValues(TABLE_CURRENCIES);
         }
 
-        foreach ($currency as $key => $value) {
-            if (isset($this->options[$key])) {
-                $currency[$key] = $this->options[$key];
-            }
-        }
+        $currency = $this->applyInput($currency, $options);
 
         if ($action == 'insert') {
             $check_query = xtc_db_query("SELECT *
