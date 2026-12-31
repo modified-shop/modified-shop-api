@@ -143,6 +143,10 @@ final class Me
             $permissions[$label][] = $action;
         }
 
+        if ($permissions === []) {
+            return $this->unauthorized($response, 'Invalid access token or API access revoked');
+        }
+
         foreach ($permissions as &$actions) {
             sort($actions);
         }
@@ -154,9 +158,7 @@ final class Me
             'email' => (string)$row['customers_email_address'],
             'firstname' => (string)$row['customers_firstname'],
             'lastname' => (string)$row['customers_lastname'],
-            /* Force object encoding even when empty ({} not []), so clients can */
-            /* rely on "permissions" always decoding as a keyed group map. */
-            'permissions' => $permissions === [] ? new \stdClass() : $permissions,
+            'permissions' => $permissions,
         ];
 
         $response->getBody()->write((string)json_encode($data));

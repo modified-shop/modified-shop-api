@@ -25,7 +25,8 @@ use OpenApi\Attributes as OA;
     description: 'Revoke a refresh token. The access token is short-lived and self-expires, so a '
         . 'logout revokes the refresh token: send it as a request header (refresh_token) or as a '
         . 'form field (refresh_token). Set the optional "all" flag to revoke every refresh token of '
-        . 'the account (log out on all devices); this requires a refresh token that is still valid. '
+        . 'the account (log out on all devices); this requires a refresh token that /api/v1/oauth/refresh '
+        . 'would still accept. '
         . 'Without the flag the call is idempotent and also succeeds for a token that was not valid '
         . 'anymore.',
     operationId: 'oauthLogout',
@@ -107,9 +108,14 @@ final class Logout
         $repository = new RefreshTokenRepository();
 
         if ($all) {
-            /* Ending the other sessions takes a token that is still valid. */
+            /* Ending the other sessions takes a token that could still be refreshed. */
             $row = $repository->findByToken($refresh);
-            if ($row === null || (int)$row['revoked'] === 1 || (int)$row['expires_at'] <= time()) {
+            if (
+                $row === null
+                || (int)$row['revoked'] === 1
+                || (int)$row['expires_at'] <= time()
+                || ApiAccount::byRefreshToken($row, $refresh) === null
+            ) {
                 $data = ['error' => ['message' => 'Invalid refresh token']];
                 $response->getBody()->write((string)json_encode($data));
                 return $response->withHeader('Content-Type', 'application/json')->withStatus(401);

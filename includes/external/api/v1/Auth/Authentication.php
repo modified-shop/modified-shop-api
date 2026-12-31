@@ -77,14 +77,24 @@ final class Authentication implements MiddlewareInterface
             || $password === ''
             || xtc_validate_password($password, $account['customers_password'], (int)$account['customers_id']) !== true
         ) {
-            $response = $this->responseFactory->createResponse(401);
-            $response->getBody()->write((string)json_encode(['error' => ['message' => 'Authentication failed']]));
-
-            return $response->withHeader('Content-Type', 'application/json');
+            return $this->unauthorized();
         }
 
-        /* The shop may have replaced an outdated hash during the validation. */
-        $account = $this->findAccount($account['customers_email_address']) ?? $account;
+        /* The shop may have replaced an outdated hash during the validation, or */
+        /* the password was changed in the meantime. The tokens are bound to the */
+        /* current hash, so the submitted password has to match that one. */
+        $verified = $account;
+        $account = $this->findAccount($verified['customers_email_address']);
+        if (
+            $account === null
+            || $account['customers_id'] !== $verified['customers_id']
+            || (
+                $account['customers_password'] !== $verified['customers_password']
+                && xtc_validate_password($password, $account['customers_password']) !== true
+            )
+        ) {
+            return $this->unauthorized();
+        }
 
         return $handler->handle(
             $request
@@ -105,30 +115,7 @@ final class Authentication implements MiddlewareInterface
      */
     private function findAccount(string $email): ?array
     {
-        if ($email === '') {
-            return null;
-        }
-
-        $query = xtc_db_query("SELECT c.customers_id,
-                                       c.customers_email_address,
-                                       c.customers_password
-                                  FROM " . TABLE_CUSTOMERS . " c
-                                  JOIN `api_access` aa
-                                       ON aa.customers_id = c.customers_id
-                                 WHERE c.customers_email_address = '" . xtc_db_input($email) . "'");
-        if ($query === false) {
-            throw new \RuntimeException('Accounts not available');
-        }
-
-        $accounts = [];
-        while ($row = xtc_db_fetch_array($query)) {
-            /* The column collation also matches variants (case, accents) that */
-            /* would each get a rate limit counter of their own. */
-            if ($row['customers_email_address'] === $email) {
-                $accounts[] = $row;
-            }
-        }
-
+        $accounts = ApiAccount::byEmail($email);
         if (count($accounts) > 1) {
             $this->loggerHandler->createLogger()->warning(
                 'Login rejected: several accounts with API access share one email address',
@@ -137,5 +124,18 @@ final class Authentication implements MiddlewareInterface
         }
 
         return count($accounts) === 1 ? $accounts[0] : null;
+    }
+
+    /**
+     * Build the response for a failed login.
+     *
+     * @return ResponseInterface The response
+     */
+    private function unauthorized(): ResponseInterface
+    {
+        $response = $this->responseFactory->createResponse(401);
+        $response->getBody()->write((string)json_encode(['error' => ['message' => 'Authentication failed']]));
+
+        return $response->withHeader('Content-Type', 'application/json');
     }
 }

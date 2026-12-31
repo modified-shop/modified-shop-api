@@ -22,76 +22,11 @@ use Psr\Http\Message\ServerRequestInterface;
 use OpenApi\Attributes as OA;
 
 #[OA\Post(
-    path: '/api/v1/categories/{Id}/image',
+    path: '/api/v1/categories/{Id}/images',
     tags: ['Category'],
     summary: 'Insert categories image',
     description: 'Insert categories image by given Id',
     operationId: 'InsertCategoriesImage',
-    parameters: [
-        new OA\Parameter(
-            name: 'Id',
-            in: 'path',
-            required: true,
-            schema: new OA\Schema(
-                type: 'integer',
-            ),
-            description: 'category Id'
-        )
-    ],
-    requestBody: new OA\RequestBody(
-        required: false,
-        content: new OA\MediaType(
-            mediaType: 'multipart/form-data',
-            schema: new OA\Schema(
-                type: 'object',
-                properties: [
-                    new OA\Property(
-                        property: 'categories_image',
-                        type: 'string',
-                        format: 'binary',
-                        description: 'Main category image file'
-                    ),
-                    new OA\Property(
-                        property: 'categories_image_list',
-                        type: 'string',
-                        format: 'binary',
-                        description: 'List/thumbnail variant image file'
-                    ),
-                    new OA\Property(
-                        property: 'categories_image_mobile',
-                        type: 'string',
-                        format: 'binary',
-                        description: 'Mobile variant image file'
-                    )
-                ]
-            )
-        )
-    ),
-    responses:[
-        new OA\Response(
-            response: 201,
-            description: 'categories data',
-        ),
-        new OA\Response(
-            response: 403,
-            description: 'category not found'
-        ),
-        new OA\Response(
-            response: 500,
-            description: 'category Id required'
-        )
-    ],
-    security: [
-        ['modified_auth' => []]
-    ]
-)]
-
-#[OA\Put(
-    path: '/api/v1/categories/{Id}/image',
-    tags: ['Category'],
-    summary: 'Update categories image',
-    description: 'Update categories image by given Id',
-    operationId: 'UpdateCategoriesImage',
     parameters: [
         new OA\Parameter(
             name: 'Id',

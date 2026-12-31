@@ -15,6 +15,7 @@
 namespace api\v1\Action\Customer;
 
 use api\v1\Action\BaseAction;
+use api\v1\Auth\ApiAccount;
 use api\v1\Auth\RefreshTokenRepository;
 use Exception;
 use InvalidArgumentException;
@@ -87,10 +88,22 @@ final class CustomerAction extends BaseAction
         $this->hydrate($options);
 
         if (isset($this->options[TABLE_CUSTOMERS])) {
-            $this->checkNewRows(TABLE_CUSTOMERS_INFO, false);
-            $this->checkNewRows(TABLE_ADDRESS_BOOK, false);
+            $this->checkNewRow(TABLE_CUSTOMERS_INFO);
+            $this->checkNewRow(TABLE_ADDRESS_BOOK);
 
-            $customers = $this->InsertUpdateCustomer(0, (array)$this->options[TABLE_CUSTOMERS]);
+            $customers = [];
+            $this->writeTogether(function () use ($options, &$customers): void {
+                $customers = $this->InsertUpdateCustomer(0, (array)$options[TABLE_CUSTOMERS]);
+                if (isset($customers['errormessage'])) {
+                    return;
+                }
+                if (isset($options[TABLE_CUSTOMERS_INFO])) {
+                    $this->InsertUpdateInfo($customers['customers_id'], $options[TABLE_CUSTOMERS_INFO]);
+                }
+                if (isset($options[TABLE_ADDRESS_BOOK])) {
+                    $this->InsertUpdateAddressBook($customers['customers_id'], 0, $options[TABLE_ADDRESS_BOOK]);
+                }
+            });
             if (isset($customers['errormessage'])) {
                 return $customers;
             }
@@ -99,13 +112,6 @@ final class CustomerAction extends BaseAction
 
         if (!isset($customerId)) {
             throw new Exception('Customer ID required');
-        } else {
-            if (isset($this->options[TABLE_CUSTOMERS_INFO])) {
-                $customers_info = $this->InsertUpdateInfo($customerId, $this->options[TABLE_CUSTOMERS_INFO]);
-            }
-            if (isset($this->options[TABLE_ADDRESS_BOOK])) {
-                $address_book = $this->InsertUpdateAddressBook($customerId, 0, (array)$this->options[TABLE_ADDRESS_BOOK]);
-            }
         }
 
         return $this->GetCustomerDetails($customerId);
@@ -162,7 +168,7 @@ final class CustomerAction extends BaseAction
         }
 
         $emailChanged = $customer['customers_email_address'] !== ($stored['customers_email_address'] ?? null);
-        if ($action == 'update' && $emailChanged && $this->hasApiAccess($customerId)) {
+        if ($action == 'update' && $emailChanged && ApiAccount::byId($customerId) !== null) {
             return $this->errormessage('The email address of an account with API access can only be changed in the shop', 403);
         }
 
@@ -187,7 +193,7 @@ final class CustomerAction extends BaseAction
             $sql_data_array['customers_last_modified'] = 'now()';
         }
 
-        xtc_db_perform(TABLE_CUSTOMERS, $sql_data_array, $action, "customers_id = '" . (int)$customerId . "'");
+        $this->writeRow(TABLE_CUSTOMERS, $sql_data_array, $action, "customers_id = '" . (int)$customerId . "'");
         if ($action == 'insert') {
             $customerId = xtc_db_insert_id();
         }
@@ -214,7 +220,7 @@ final class CustomerAction extends BaseAction
             return $this->errormessage(sprintf('Customer not found: %s', $customerId));
         }
         // Whoever knows the password can act with the permissions of the account.
-        if ($this->isAdmin(xtc_db_fetch_array($customer_query)) || $this->hasApiAccess($customerId)) {
+        if ($this->isAdmin(xtc_db_fetch_array($customer_query)) || ApiAccount::byId($customerId) !== null) {
             return $this->errormessage('The password of an account with admin or API access can only be changed in the shop', 403);
         }
 
@@ -224,10 +230,11 @@ final class CustomerAction extends BaseAction
             'password_request_key' => '',
             'customers_last_modified' => 'now()',
         ];
-        if (xtc_db_perform(TABLE_CUSTOMERS, $sql_data_array, 'update', "customers_id = '" . (int)$customerId . "'") === false) {
-            return $this->errormessage('Password could not be changed', 500);
-        }
-        (new RefreshTokenRepository())->revokeAllForCustomer($customerId);
+        // The password comes last, so an error always means that the old one is still valid.
+        $this->writeTogether(function () use ($customerId, $sql_data_array): void {
+            (new RefreshTokenRepository())->revokeAllForCustomer($customerId);
+            $this->writeRow(TABLE_CUSTOMERS, $sql_data_array, 'update', "customers_id = '" . (int)$customerId . "'");
+        });
 
         return $this->GetCustomer($customerId);
     }
@@ -262,24 +269,6 @@ final class CustomerAction extends BaseAction
         return is_array($customer) && $this->isAdmin($customer)
             ? $this->errormessage('Admin accounts cannot be changed by the API', 403)
             : null;
-    }
-
-    /**
-     * Whether an account holds at least one API permission.
-     *
-     * @param int $customerId The customer id
-     *
-     * @return bool
-     */
-    private function hasApiAccess(int $customerId): bool
-    {
-        $access_query = xtc_db_query("SELECT *
-                                          FROM `api_access`
-                                         WHERE customers_id = '" . (int)$customerId . "'");
-        $access = (array)xtc_db_fetch_array($access_query);
-        unset($access['customers_id']);
-
-        return array_filter($access) !== [];
     }
 
     /**
@@ -384,7 +373,7 @@ final class CustomerAction extends BaseAction
 
             // Input validation
             $this->checkTableData(TABLE_CUSTOMERS_INFO, $customers_info);
-            xtc_db_perform(TABLE_CUSTOMERS_INFO, $customers_info, $action, "customers_info_id = '" . (int)$customerId . "'");
+            $this->writeRow(TABLE_CUSTOMERS_INFO, $customers_info, $action, "customers_info_id = '" . (int)$customerId . "'");
         }
 
         return $this->GetCustomerInfo($customerId);
@@ -535,7 +524,7 @@ final class CustomerAction extends BaseAction
 
             // Input validation
             $this->checkTableData(TABLE_ADDRESS_BOOK, $address_book);
-            xtc_db_perform(TABLE_ADDRESS_BOOK, $address_book, $action, "address_book_id = '" . (int)$addressBookId . "'");
+            $this->writeRow(TABLE_ADDRESS_BOOK, $address_book, $action, "address_book_id = '" . (int)$addressBookId . "'");
         }
 
         return $this->GetCustomerAddressBooks($customerId);

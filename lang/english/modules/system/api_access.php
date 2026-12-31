@@ -14,6 +14,7 @@
 
 define('MODULE_API_ACCESS_TEXT_TITLE', 'API Access');
 define('MODULE_API_ACCESS_TEXT_DESCRIPTION', 'API Access');
+define('MODULE_API_ACCESS_INSTALL_ERROR', 'The installation is not complete. Check the permissions of the database user and install the module again.');
 
 define('MODULE_API_ACCESS_STATUS_TITLE', 'Status');
 define('MODULE_API_ACCESS_STATUS_DESC', 'Module activate');

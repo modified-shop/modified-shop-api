@@ -171,31 +171,11 @@ final class RefreshToken
             return $this->unauthorized($response, "Invalid refresh token");
         }
 
-        /* Re-check that the account still exists and still has API access; */
-        /* the subject (email) is resolved fresh so it stays current. */
-        $customer_query = xtc_db_query("SELECT c.customers_email_address,
-                                               c.customers_password,
-                                               c.customers_password_time
-                                          FROM " . TABLE_CUSTOMERS . " c
-                                          JOIN `api_access` aa
-                                               ON aa.customers_id = c.customers_id
-                                         WHERE c.customers_id = '" . $customersId . "'
-                                         LIMIT 1");
-        if ($customer_query === false) {
-            throw new \RuntimeException('Account not available');
-        }
-        $customer = xtc_db_fetch_array($customer_query);
-
         /* Account gone, access removed or password changed since the login: */
-        /* burn the token and reject. Tokens of older API versions carry no */
-        /* password mark, for them only the time of the change is known. */
-        $passwordMark = TokenIssuer::passwordMark((string)($customer['customers_password'] ?? ''));
-        $presentedMark = substr((string)strrchr($refresh, '.'), 1);
-        if (
-            !isset($customer['customers_email_address'])
-            || ($presentedMark !== '' && !hash_equals($passwordMark, $presentedMark))
-            || ($presentedMark === '' && (int)$customer['customers_password_time'] > (int)$row['created_at'])
-        ) {
+        /* burn the token and reject. The subject (email) is resolved fresh so */
+        /* it stays current. */
+        $account = ApiAccount::byRefreshToken($row, $refresh);
+        if ($account === null) {
             $repository->revoke($refresh);
             return $this->unauthorized($response, "Invalid refresh token");
         }
@@ -204,9 +184,9 @@ final class RefreshToken
         /* so a full logout running in between catches at least one of the two, and */
         /* it is only handed out by the one request that did revoke the old token. */
         $data = $this->tokenIssuer->issue(
-            (string)$customer['customers_email_address'],
+            (string)$account['customers_email_address'],
             $customersId,
-            $passwordMark,
+            TokenIssuer::passwordMark((string)$account['customers_password']),
             $deviceId
         );
         if (!$repository->revoke($refresh)) {

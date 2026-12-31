@@ -74,59 +74,6 @@ use OpenApi\Attributes as OA;
     ]
 )]
 
-#[OA\Put(
-    path: '/api/v1/products/{Id}/image',
-    tags: ['Product'],
-    summary: 'Update products image',
-    description: 'Update products image by given Id',
-    operationId: 'InsertProductsImage',
-    parameters: [
-        new OA\Parameter(
-            name: 'Id',
-            in: 'path',
-            required: true,
-            schema: new OA\Schema(
-                type: 'integer',
-            ),
-            description: 'product Id'
-        )
-    ],
-    requestBody: new OA\RequestBody(
-        required: false,
-        content: new OA\MediaType(
-            mediaType: 'multipart/form-data',
-            schema: new OA\Schema(
-                type: 'object',
-                properties: [
-                    new OA\Property(
-                        property: 'products_image',
-                        type: 'string',
-                        format: 'binary',
-                        description: 'Main product image file'
-                    )
-                ]
-            )
-        )
-    ),
-    responses: [
-        new OA\Response(
-            response: 201,
-            description: 'product data',
-        ),
-        new OA\Response(
-            response: 403,
-            description: 'product not found'
-        ),
-        new OA\Response(
-            response: 500,
-            description: 'product Id required'
-        )
-    ],
-    security: [
-        ['modified_auth' => []]
-    ]
-)]
-
 final class InsertUpdateImage extends BaseService
 {
     /**

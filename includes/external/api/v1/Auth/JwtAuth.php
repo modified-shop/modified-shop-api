@@ -41,7 +41,7 @@ use OpenApi\Attributes as OA;
                     new OA\Property(
                         property: 'username',
                         type: 'string',
-                        description: 'Customer email address with API access enabled'
+                        description: 'Email address of a customer with API access, spelled exactly as in the shop'
                     ),
                     new OA\Property(
                         property: 'password',

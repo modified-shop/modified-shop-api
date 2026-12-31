@@ -22,7 +22,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use OpenApi\Attributes as OA;
 
 #[OA\Post(
-    path: '/api/v1/shipping/carrier',
+    path: '/api/v1/shipping/carriers',
     tags: ['Shipping'],
     summary: 'Insert single carrier',
     description: 'Insert single carrier',

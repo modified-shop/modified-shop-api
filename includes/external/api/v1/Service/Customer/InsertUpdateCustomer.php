@@ -46,10 +46,14 @@ use OpenApi\Attributes as OA;
             mediaType: 'application/json',
             schema: new OA\Schema(
                 type: 'object',
-                description: 'Columns of the customers database table, sent flat. The exact set is '
-                    . 'installation-specific; discover it via GET /api/v1/schema/customers. Columns for the '
-                    . 'login and account verification are ignored; use PUT /api/v1/customers/{Id}/password '
-                    . 'to set a password.'
+                description: 'These columns of the customers database table, sent flat: customers_cid, '
+                    . 'customers_vat_id, customers_vat_id_status, customers_warning, customers_status, '
+                    . 'customers_gender, customers_firstname, customers_lastname, customers_dob, '
+                    . 'customers_email_address, customers_default_address_id, customers_telephone, '
+                    . 'customers_fax, customers_newsletter, member_flag, delete_user, account_type, '
+                    . 'payment_unallowed, shipping_unallowed, refferers_id, customers_date_added. All other '
+                    . 'columns are ignored, including those added by other modules. Use PUT '
+                    . '/api/v1/customers/{Id}/password to set a password.'
             )
         )
     ),

@@ -14,6 +14,7 @@
 
 define('MODULE_API_ACCESS_TEXT_TITLE', 'API Zugriffsberechtigungen');
 define('MODULE_API_ACCESS_TEXT_DESCRIPTION', 'API Zugriffsberechtigungen');
+define('MODULE_API_ACCESS_INSTALL_ERROR', 'Die Installation ist nicht vollst&auml;ndig. Pr&uuml;fen Sie die Rechte des Datenbankbenutzers und installieren Sie das Modul erneut.');
 
 define('MODULE_API_ACCESS_STATUS_TITLE', 'Status');
 define('MODULE_API_ACCESS_STATUS_DESC', 'Modul aktivieren');

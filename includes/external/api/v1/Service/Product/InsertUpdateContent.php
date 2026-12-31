@@ -71,56 +71,6 @@ use OpenApi\Attributes as OA;
     ]
 )]
 
-#[OA\Put(
-    path: '/api/v1/products/{Id}/content',
-    tags: ['Product'],
-    summary: 'Update products content',
-    description: 'Update products content by given Id',
-    operationId: 'InsertProductsContent',
-    parameters: [
-        new OA\Parameter(
-            name: 'Id',
-            in: 'path',
-            required: true,
-            schema: new OA\Schema(
-                type: 'integer',
-            ),
-            description: 'product Id'
-        )
-    ],
-    requestBody: new OA\RequestBody(
-        required: true,
-        content: new OA\MediaType(
-            mediaType: 'multipart/form-data',
-            schema: new OA\Schema(
-                type: 'object',
-                description: 'Per-language content body, keyed by language code (e.g. "de", "en"). Each value is '
-                    . 'an object of products_content columns; include content_id in it to update an existing '
-                    . 'entry (omit to insert a new one). Discover the exact columns via '
-                    . 'GET /api/v1/schema/products_content. A file may additionally be attached per language '
-                    . 'under that language\'s content_file field to set products_content.content_file.'
-            )
-        )
-    ),
-    responses: [
-        new OA\Response(
-            response: 201,
-            description: 'product content data',
-        ),
-        new OA\Response(
-            response: 403,
-            description: 'product not found'
-        ),
-        new OA\Response(
-            response: 500,
-            description: 'product Id required'
-        )
-    ],
-    security: [
-        ['modified_auth' => []]
-    ]
-)]
-
 final class InsertUpdateContent extends BaseService
 {
     /**

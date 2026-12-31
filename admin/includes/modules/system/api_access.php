@@ -23,6 +23,7 @@ class api_access
     public $enabled;
     public $properties;
     public $_check;
+    private $failed = false;
 
     public function __construct()
     {
@@ -121,7 +122,7 @@ class api_access
             array('name' => 'Webhook',       'color' => '#9fb4c7', 'sort_order' => 160),
         );
 
-        xtc_db_query("CREATE TABLE IF NOT EXISTS `api_access_groups` (
+        $this->query("CREATE TABLE IF NOT EXISTS `api_access_groups` (
                       `group_id` int(11) NOT NULL AUTO_INCREMENT,
                       `resource_name` varchar(64) NOT NULL,
                       `color` varchar(7) NOT NULL,
@@ -133,7 +134,7 @@ class api_access
         foreach ($resource_groups as $group_info) {
             $resource_name = $group_info['name'];
 
-            $check_query = xtc_db_query("SELECT group_id
+            $check_query = $this->query("SELECT group_id
                                              FROM `api_access_groups`
                                             WHERE resource_name = '" . xtc_db_input($resource_name) . "'");
             if (xtc_db_num_rows($check_query) < 1) {
@@ -142,7 +143,9 @@ class api_access
                     'color' => $group_info['color'],
                     'sort_order' => (int)$group_info['sort_order'],
                 );
-                xtc_db_perform('api_access_groups', $sql_data_array);
+                if (xtc_db_perform('api_access_groups', $sql_data_array) === false) {
+                    $this->failed = true;
+                }
             }
 
             // Permission columns are qualified as `{ResourceName}{Action}`
@@ -150,13 +153,24 @@ class api_access
             foreach ($column_array as $column) {
                 $qualified_column = $resource_name . $column;
 
-                $check_query = xtc_db_query("SHOW COLUMNS FROM `api_access` LIKE '" . xtc_db_input($qualified_column) . "'");
+                $check_query = $this->query("SHOW COLUMNS FROM `api_access` LIKE '" . xtc_db_input($qualified_column) . "'");
                 if (xtc_db_num_rows($check_query) < 1) {
-                    xtc_db_query("ALTER TABLE `api_access` ADD `" . xtc_db_input($qualified_column) . "` int(1) NOT NULL DEFAULT '0'");
-                    xtc_db_query("UPDATE `api_access` SET `" . xtc_db_input($qualified_column) . "` = 1 WHERE customers_id = '1'");
+                    $this->query("ALTER TABLE `api_access` ADD `" . xtc_db_input($qualified_column) . "` int(1) NOT NULL DEFAULT '0'");
+                    $this->query("UPDATE `api_access` SET `" . xtc_db_input($qualified_column) . "` = 1 WHERE customers_id = '1'");
                 }
             }
         }
+    }
+
+    // Remembers a failed statement, as the shop itself goes on after an error
+    private function query($sql)
+    {
+        $result = xtc_db_query($sql);
+        if ($result === false) {
+            $this->failed = true;
+        }
+
+        return $result;
     }
 
     public function get_dir_content($filedir)
@@ -186,24 +200,23 @@ class api_access
 
     public function install()
     {
+        global $messageStack;
+
         // some shop versions run this action by a link, which must not reset the permissions
         if ($this->check()) {
             return;
         }
 
-        $this->reset_access();
+        // also clears what an interrupted installation left behind
+        $this->failed = false;
+        $this->remove();
 
-        xtc_db_query("INSERT INTO " . TABLE_CONFIGURATION . " (configuration_key, configuration_value, configuration_group_id, sort_order, set_function, date_added) VALUES ('MODULE_API_ACCESS_STATUS', 'true',  '6', '1', 'xtc_cfg_select_option(array(\'true\', \'false\'), ', now())");
-        xtc_db_query("INSERT INTO " . TABLE_CONFIGURATION . " (configuration_key, configuration_value, configuration_group_id, sort_order, set_function, date_added) VALUES ('MODULE_API_ACCESS_SECRET', '" . bin2hex(random_bytes(32)) . "',  '6', '1', '', now())");
-        xtc_db_query("INSERT INTO " . TABLE_CONFIGURATION . " (configuration_key, configuration_value, configuration_group_id, sort_order, set_function, date_added) VALUES ('MODULE_API_ACCESS_WEBHOOKS_STATUS', 'false',  '6', '1', 'xtc_cfg_select_option(array(\'true\', \'false\'), ', now())");
-        xtc_db_query("INSERT INTO " . TABLE_CONFIGURATION . " (configuration_key, configuration_value, configuration_group_id, sort_order, set_function, date_added) VALUES ('MODULE_API_ACCESS_WEBHOOKS_CRON_SECRET', '" . bin2hex(random_bytes(32)) . "',  '6', '1', '', now())");
-
-        xtc_db_query("CREATE TABLE IF NOT EXISTS `api_access` (
+        $this->query("CREATE TABLE IF NOT EXISTS `api_access` (
                       `customers_id` int(11) NOT NULL DEFAULT '0',
                       PRIMARY KEY (`customers_id`)
                     )");
 
-        xtc_db_query("CREATE TABLE IF NOT EXISTS `api_refresh_tokens` (
+        $this->query("CREATE TABLE IF NOT EXISTS `api_refresh_tokens` (
                       `id` int(11) NOT NULL AUTO_INCREMENT,
                       `customers_id` int(11) NOT NULL,
                       `token_hash` char(64) NOT NULL,
@@ -217,7 +230,7 @@ class api_access
                       KEY `idx_customers_id` (`customers_id`)
                     )");
 
-        xtc_db_query("CREATE TABLE IF NOT EXISTS `api_rate_limit` (
+        $this->query("CREATE TABLE IF NOT EXISTS `api_rate_limit` (
                       `rl_key` varchar(191) NOT NULL,
                       `attempts` int(11) NOT NULL DEFAULT '0',
                       `window_start` int(11) NOT NULL DEFAULT '0',
@@ -225,7 +238,7 @@ class api_access
                       PRIMARY KEY (`rl_key`)
                     )");
 
-        xtc_db_query("CREATE TABLE IF NOT EXISTS `api_events` (
+        $this->query("CREATE TABLE IF NOT EXISTS `api_events` (
                       `event_id` int(11) NOT NULL AUTO_INCREMENT,
                       `event_type` varchar(64) NOT NULL,
                       `entity_id` int(11) NOT NULL DEFAULT '0',
@@ -237,7 +250,7 @@ class api_access
                       KEY `idx_created_at` (`created_at`)
                     )");
 
-        xtc_db_query("CREATE TABLE IF NOT EXISTS `api_subscriptions` (
+        $this->query("CREATE TABLE IF NOT EXISTS `api_subscriptions` (
                       `subscription_id` int(11) NOT NULL AUTO_INCREMENT,
                       `customers_id` int(11) NOT NULL,
                       `transport` varchar(16) NOT NULL DEFAULT 'webhook',
@@ -257,7 +270,7 @@ class api_access
                       KEY `idx_active` (`active`)
                     )");
 
-        xtc_db_query("CREATE TABLE IF NOT EXISTS `api_event_deliveries` (
+        $this->query("CREATE TABLE IF NOT EXISTS `api_event_deliveries` (
                       `delivery_id` int(11) NOT NULL AUTO_INCREMENT,
                       `event_id` int(11) NOT NULL,
                       `subscription_id` int(11) NOT NULL,
@@ -274,28 +287,41 @@ class api_access
                       KEY `idx_due` (`status`,`next_attempt_at`)
                     )");
 
-        $query_result = xtc_db_query("SHOW COLUMNS FROM `" . TABLE_ADMIN_ACCESS . "`");
+        $query_result = $this->query("SHOW COLUMNS FROM `" . TABLE_ADMIN_ACCESS . "`");
         $db_table_rows = array();
         while ($row = xtc_db_fetch_array($query_result)) {
             $db_table_rows[] = $row['Field'];
         }
 
         if (!in_array('api_access', $db_table_rows)) {
-            xtc_db_query("ALTER TABLE `" . TABLE_ADMIN_ACCESS . "` ADD `api_access` INT(1) NOT NULL DEFAULT 0");
-            xtc_db_query("UPDATE `" . TABLE_ADMIN_ACCESS . "` SET `api_access` = 1 WHERE `customers_id` = 1");
-            xtc_db_query("UPDATE `" . TABLE_ADMIN_ACCESS . "` SET `api_access` = 1 WHERE `customers_id` = " . (int)$_SESSION['customer_id']);
-            xtc_db_query("UPDATE `" . TABLE_ADMIN_ACCESS . "` SET `api_access` = 2 WHERE `customers_id` = 'groups'");
+            $this->query("ALTER TABLE `" . TABLE_ADMIN_ACCESS . "` ADD `api_access` INT(1) NOT NULL DEFAULT 0");
+            $this->query("UPDATE `" . TABLE_ADMIN_ACCESS . "` SET `api_access` = 1 WHERE `customers_id` = 1");
+            $this->query("UPDATE `" . TABLE_ADMIN_ACCESS . "` SET `api_access` = 1 WHERE `customers_id` = " . (int)$_SESSION['customer_id']);
+            $this->query("UPDATE `" . TABLE_ADMIN_ACCESS . "` SET `api_access` = 2 WHERE `customers_id` = 'groups'");
         }
 
         $this->update();
 
         // the columns of a previous installation still exist, update() only grants new ones
         $sql_data_array = array('customers_id' => 1);
-        $columns_query = xtc_db_query("SHOW COLUMNS FROM `api_access` WHERE Field != 'customers_id'");
+        $columns_query = $this->query("SHOW COLUMNS FROM `api_access` WHERE Field != 'customers_id'");
         while ($column = xtc_db_fetch_array($columns_query)) {
             $sql_data_array[$column['Field']] = 1;
         }
-        xtc_db_perform('api_access', $sql_data_array);
+        if (xtc_db_perform('api_access', $sql_data_array) === false) {
+            $this->failed = true;
+        }
+
+        $this->query("INSERT INTO " . TABLE_CONFIGURATION . " (configuration_key, configuration_value, configuration_group_id, sort_order, set_function, date_added) VALUES ('MODULE_API_ACCESS_SECRET', '" . bin2hex(random_bytes(32)) . "',  '6', '1', '', now())");
+        $this->query("INSERT INTO " . TABLE_CONFIGURATION . " (configuration_key, configuration_value, configuration_group_id, sort_order, set_function, date_added) VALUES ('MODULE_API_ACCESS_WEBHOOKS_STATUS', 'false',  '6', '1', 'xtc_cfg_select_option(array(\'true\', \'false\'), ', now())");
+        $this->query("INSERT INTO " . TABLE_CONFIGURATION . " (configuration_key, configuration_value, configuration_group_id, sort_order, set_function, date_added) VALUES ('MODULE_API_ACCESS_WEBHOOKS_CRON_SECRET', '" . bin2hex(random_bytes(32)) . "',  '6', '1', '', now())");
+
+        // comes last, as the shop takes the module as installed from then on
+        if ($this->failed) {
+            $messageStack->add_session(MODULE_API_ACCESS_INSTALL_ERROR, 'error');
+        } else {
+            xtc_db_query("INSERT INTO " . TABLE_CONFIGURATION . " (configuration_key, configuration_value, configuration_group_id, sort_order, set_function, date_added) VALUES ('MODULE_API_ACCESS_STATUS', 'true',  '6', '1', 'xtc_cfg_select_option(array(\'true\', \'false\'), ', now())");
+        }
     }
 
     public function remove()

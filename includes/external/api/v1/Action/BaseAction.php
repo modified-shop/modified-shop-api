@@ -18,6 +18,8 @@ use api\v1\Utility\LoggerHandler;
 use Psr\Log\LoggerInterface;
 use Exception;
 use InvalidArgumentException;
+use RuntimeException;
+use Throwable;
 
 // include needed functions
 //require_once(DIR_FS_INC.'get_products_status_by_id.inc.php');
@@ -109,6 +111,12 @@ class BaseAction
         . '(?:[\t\n\f\r ]*+=[\t\n\f\r ]*+(?|"([^"]*+)(?:"|\z)|\'([^\']*+)(?:\'|\z)|([^\t\n\f\r >"\'][^\t\n\f\r >]*+))?+)?+';
 
     /**
+     * Attributes that hold a single URL. In others, such as the values of an
+     * animation, a URL may also follow after other text.
+     */
+    private const URL_ATTRIBUTE = '/^(?:action|background|cite|formaction|href|longdesc|poster|src|xlink:href)$/i';
+
+    /**
      * @var mixed[]
      */
     protected $options = [
@@ -130,6 +138,11 @@ class BaseAction
      * @var string[]
      */
     private $allowedParts = [];
+
+    /**
+     * @var bool
+     */
+    private $inTransaction = false;
 
     /**
      * @var string[]
@@ -275,29 +288,79 @@ class BaseAction
     }
 
     /**
-     * Check rows that a create request will add after its main row.
+     * Check a row that a create request will add after its main row.
      *
      * Otherwise a value that is not allowed would leave an incomplete entry.
      *
      * @param string $table Database table, also the name of the submitted part
-     * @param bool $perLanguage Whether the part holds one row per language
      *
      * @throws Exception When a value is not allowed
      *
      * @return void
      */
-    protected function checkNewRows(string $table, bool $perLanguage): void
+    protected function checkNewRow(string $table): void
     {
-        $rows = $this->options[$table] ?? [];
-        if (!is_array($rows)) {
+        $this->checkTableData($table, $this->applyInput($this->getDefaultTableValues($table), $this->submittedPart($table)));
+    }
+
+    /**
+     * Check the texts that a request will write after the main row.
+     *
+     * Covers the same languages as the write, so texts for a language that is
+     * not installed are ignored here as well.
+     *
+     * @param string $table Database table, also the name of the submitted part
+     * @param string $where Condition for the stored rows, empty for a new entry
+     *
+     * @throws Exception When a value is not allowed
+     *
+     * @return void
+     */
+    protected function checkLanguageRows(string $table, string $where = ''): void
+    {
+        $texts = array_filter($this->submittedPart($table), 'is_array');
+        if ($texts === []) {
+            return;
+        }
+
+        $rows = [];
+        if ($where !== '') {
+            $rows_query = xtc_db_query("SELECT *
+                                            FROM " . $table . "
+                                           WHERE " . $where);
+            while ($row = xtc_db_fetch_array($rows_query)) {
+                $rows[(int)($row['language_id'] ?? $row['languages_id'])] = $row;
+            }
+        }
+
+        $languages_query = xtc_db_query("SELECT languages_id,
+                                                code
+                                           FROM " . TABLE_LANGUAGES);
+        while ($languages = xtc_db_fetch_array($languages_query)) {
+            if (!empty($texts[$languages['code']])) {
+                $row = $rows[(int)$languages['languages_id']] ?? $this->getDefaultTableValues($table);
+                $this->checkTableData($table, $this->applyInput($row, $texts[$languages['code']]));
+            }
+        }
+    }
+
+    /**
+     * The submitted values for a table that is written after the main row.
+     *
+     * @param string $table Database table, also the name of the submitted part
+     *
+     * @throws InvalidArgumentException When the part is not an object
+     *
+     * @return mixed[] The values
+     */
+    private function submittedPart(string $table): array
+    {
+        $part = $this->options[$table] ?? [];
+        if (!is_array($part)) {
             throw new InvalidArgumentException(sprintf('%s: object expected', $table));
         }
 
-        foreach ($perLanguage ? $rows : [$rows] as $row) {
-            if (is_array($row)) {
-                $this->checkTableData($table, $this->applyInput($this->getDefaultTableValues($table), $row));
-            }
-        }
+        return $part;
     }
 
     /**
@@ -399,9 +462,10 @@ class BaseAction
             if (preg_match('/^(?:on[a-z]{3,}|srcdoc)$/i', $match[1]) === 1) {
                 return true;
             }
+            $start = preg_match(self::URL_ATTRIBUTE, $match[1]) === 1 ? '^' : '(?:^|["\'=;])';
             if (
                 preg_match('/^(?:alt|title)$/i', $match[1]) !== 1
-                && preg_match('/(?:^|["\'=;])(?:javascript:|vbscript:|data:text\/html)/i', $this->flattenUrls($match[2] ?? '')) === 1
+                && preg_match('/' . $start . '(?:javascript:|vbscript:|data:text\/html)/i', $this->flattenUrls($match[2] ?? '')) === 1
             ) {
                 return true;
             }
@@ -471,8 +535,9 @@ class BaseAction
             return;
         }
 
-        $file = realpath($directory . '/' . $name);
-        if ($file !== false && is_file($file) && dirname($file) === $directory) {
+        // Not resolved, as the target of a symbolic link may belong to another entry.
+        $file = $directory . '/' . $name;
+        if (is_file($file)) {
             unlink($file);
         }
     }
@@ -625,17 +690,74 @@ class BaseAction
      *
      * @param mixed[] $operations Prepared database writes
      *
+     * @throws RuntimeException When a write failed
+     *
      * @return void
      */
     protected function executeTableOperations(array $operations): void
     {
-        foreach ($operations as $operation) {
-            xtc_db_perform(
-                $operation['table'],
-                $operation['data'],
-                $operation['action'],
-                $operation['where']
-            );
+        $this->writeTogether(function () use ($operations): void {
+            foreach ($operations as $operation) {
+                $this->writeRow(
+                    $operation['table'],
+                    $operation['data'],
+                    $operation['action'],
+                    $operation['where']
+                );
+            }
+        });
+    }
+
+    /**
+     * Write a table row.
+     *
+     * @param string $table Database table
+     * @param mixed[] $data Table data
+     * @param string $action Insert or update action
+     * @param string $where Update condition
+     *
+     * @throws RuntimeException When the write failed
+     *
+     * @return void
+     */
+    protected function writeRow(string $table, array $data, string $action, string $where = ''): void
+    {
+        if (xtc_db_perform($table, $data, $action, $where) === false) {
+            throw new RuntimeException(sprintf('%s: data could not be saved', $table));
+        }
+    }
+
+    /**
+     * Run several database writes as one: if one fails, none is kept.
+     *
+     * Tables without transactions (MyISAM) keep the writes before the failure.
+     *
+     * @param callable $write Does the writes, throws an exception on failure
+     *
+     * @throws Throwable When a write failed
+     *
+     * @return void
+     */
+    protected function writeTogether(callable $write): void
+    {
+        if ($this->inTransaction) {
+            $write();
+
+            return;
+        }
+
+        $this->inTransaction = true;
+        xtc_db_query('START TRANSACTION');
+        try {
+            $write();
+            if (xtc_db_query('COMMIT') === false) {
+                throw new RuntimeException('Data could not be saved');
+            }
+        } catch (Throwable $e) {
+            xtc_db_query('ROLLBACK');
+            throw $e;
+        } finally {
+            $this->inTransaction = false;
         }
     }
 

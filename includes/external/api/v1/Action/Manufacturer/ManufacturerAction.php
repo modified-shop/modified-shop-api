@@ -47,18 +47,18 @@ final class ManufacturerAction extends BaseAction
         $this->hydrate($options);
 
         if (isset($this->options[TABLE_MANUFACTURERS])) {
-            $this->checkNewRows(TABLE_MANUFACTURERS_INFO, true);
+            $this->checkLanguageRows(TABLE_MANUFACTURERS_INFO);
 
-            $manufacturers = $this->InsertUpdateManufacturer(0, $this->options[TABLE_MANUFACTURERS]);
-            $manufacturerId = $manufacturers['manufacturers_id'];
+            $this->writeTogether(function () use ($options, &$manufacturerId): void {
+                $manufacturerId = $this->InsertUpdateManufacturer(0, $options[TABLE_MANUFACTURERS])['manufacturers_id'];
+                if (isset($options[TABLE_MANUFACTURERS_INFO])) {
+                    $this->InsertUpdateDescription($manufacturerId, $options[TABLE_MANUFACTURERS_INFO]);
+                }
+            });
         }
 
         if (!isset($manufacturerId)) {
             throw new Exception('Manufacturer ID required');
-        } else {
-            if (isset($this->options[TABLE_MANUFACTURERS_INFO])) {
-                $manufacturers_description = $this->InsertUpdateDescription($manufacturerId, $this->options[TABLE_MANUFACTURERS_INFO]);
-            }
         }
 
         return $this->GetManufacturerDetails($manufacturerId);
@@ -87,10 +87,6 @@ final class ManufacturerAction extends BaseAction
                                                 WHERE manufacturers_id = '" . (int)$manufacturerId . "'");
         if (xtc_db_num_rows($manufacturers_query) < 1) {
             return $this->errormessage(sprintf('Manufacturer not found: %s', $manufacturerId));
-        } else {
-            if (isset($this->options[TABLE_MANUFACTURERS])) {
-                $manufacturers = $this->InsertUpdateManufacturer($manufacturerId, $this->options[TABLE_MANUFACTURERS]);
-            }
         }
 
         $manufacturers_query = xtc_db_query("SELECT *
@@ -98,11 +94,18 @@ final class ManufacturerAction extends BaseAction
                                                 WHERE manufacturers_id = '" . (int)$manufacturerId . "'");
         if (xtc_db_num_rows($manufacturers_query) < 1) {
             return $this->errormessage(sprintf('Manufacturer description not found: %s', $manufacturerId));
-        } else {
-            if (isset($this->options[TABLE_MANUFACTURERS_INFO])) {
-                $manufacturers_description = $this->InsertUpdateDescription($manufacturerId, $this->options[TABLE_MANUFACTURERS_INFO]);
-            }
         }
+
+        $this->checkLanguageRows(TABLE_MANUFACTURERS_INFO, "manufacturers_id = '" . (int)$manufacturerId . "'");
+
+        $this->writeTogether(function () use ($options, $manufacturerId): void {
+            if (isset($options[TABLE_MANUFACTURERS])) {
+                $this->InsertUpdateManufacturer($manufacturerId, $options[TABLE_MANUFACTURERS]);
+            }
+            if (isset($options[TABLE_MANUFACTURERS_INFO])) {
+                $this->InsertUpdateDescription($manufacturerId, $options[TABLE_MANUFACTURERS_INFO]);
+            }
+        });
 
         return $this->GetManufacturerDetails($manufacturerId);
     }
@@ -143,7 +146,7 @@ final class ManufacturerAction extends BaseAction
         $this->checkTableData(TABLE_MANUFACTURERS, $manufacturers);
         unset($manufacturers['manufacturers_id']);
 
-        xtc_db_perform(TABLE_MANUFACTURERS, $manufacturers, $action, "manufacturers_id = '" . (int)$manufacturerId . "'");
+        $this->writeRow(TABLE_MANUFACTURERS, $manufacturers, $action, "manufacturers_id = '" . (int)$manufacturerId . "'");
         if ($action == 'insert') {
             $manufacturerId = xtc_db_insert_id();
         }

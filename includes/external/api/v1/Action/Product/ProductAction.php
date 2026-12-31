@@ -71,22 +71,22 @@ final class ProductAction extends BaseAction
         $this->hydrate($options);
 
         if (isset($this->options[TABLE_PRODUCTS])) {
-            $this->checkNewRows(TABLE_PRODUCTS_DESCRIPTION, true);
-            $this->checkNewRows(TABLE_PRODUCTS_TO_CATEGORIES, false);
+            $this->checkLanguageRows(TABLE_PRODUCTS_DESCRIPTION);
+            $this->checkNewRow(TABLE_PRODUCTS_TO_CATEGORIES);
 
-            $products = $this->InsertUpdateProduct(0, $this->options[TABLE_PRODUCTS]);
-            $productId = $products['products_id'];
+            $this->writeTogether(function () use ($options, &$productId): void {
+                $productId = $this->InsertUpdateProduct(0, $options[TABLE_PRODUCTS])['products_id'];
+                if (isset($options[TABLE_PRODUCTS_DESCRIPTION])) {
+                    $this->InsertUpdateDescription($productId, $options[TABLE_PRODUCTS_DESCRIPTION]);
+                }
+                if (isset($options[TABLE_PRODUCTS_TO_CATEGORIES])) {
+                    $this->InsertUpdateCategories($productId, $options[TABLE_PRODUCTS_TO_CATEGORIES]);
+                }
+            });
         }
 
         if (!isset($productId)) {
             throw new Exception('Product ID required');
-        } else {
-            if (isset($this->options[TABLE_PRODUCTS_DESCRIPTION])) {
-                $products_description = $this->InsertUpdateDescription($productId, $this->options[TABLE_PRODUCTS_DESCRIPTION]);
-            }
-            if (isset($this->options[TABLE_PRODUCTS_TO_CATEGORIES])) {
-                $products_description = $this->InsertUpdateCategories($productId, $this->options[TABLE_PRODUCTS_TO_CATEGORIES]);
-            }
         }
 
         return $this->GetProductDetails($productId);
@@ -115,10 +115,6 @@ final class ProductAction extends BaseAction
                                            WHERE products_id = '" . (int)$productId . "'");
         if (xtc_db_num_rows($products_query) < 1) {
             return $this->errormessage(sprintf('Product not found: %s', $productId));
-        } else {
-            if (isset($this->options[TABLE_PRODUCTS])) {
-                $products = $this->InsertUpdateProduct($productId, $this->options[TABLE_PRODUCTS]);
-            }
         }
 
         $products_query = xtc_db_query("SELECT *
@@ -126,11 +122,18 @@ final class ProductAction extends BaseAction
                                            WHERE products_id = '" . (int)$productId . "'");
         if (xtc_db_num_rows($products_query) < 1) {
             return $this->errormessage(sprintf('Product description not found: %s', $productId));
-        } else {
-            if (isset($this->options[TABLE_PRODUCTS_DESCRIPTION])) {
-                $products_description = $this->InsertUpdateDescription($productId, $this->options[TABLE_PRODUCTS_DESCRIPTION]);
-            }
         }
+
+        $this->checkLanguageRows(TABLE_PRODUCTS_DESCRIPTION, "products_id = '" . (int)$productId . "'");
+
+        $this->writeTogether(function () use ($options, $productId): void {
+            if (isset($options[TABLE_PRODUCTS])) {
+                $this->InsertUpdateProduct($productId, $options[TABLE_PRODUCTS]);
+            }
+            if (isset($options[TABLE_PRODUCTS_DESCRIPTION])) {
+                $this->InsertUpdateDescription($productId, $options[TABLE_PRODUCTS_DESCRIPTION]);
+            }
+        });
 
         return $this->GetProductDetails($productId);
     }
@@ -171,7 +174,7 @@ final class ProductAction extends BaseAction
         $this->checkTableData(TABLE_PRODUCTS, $products);
         unset($products['products_id']);
 
-        xtc_db_perform(TABLE_PRODUCTS, $products, $action, "products_id = '" . (int)$productId . "'");
+        $this->writeRow(TABLE_PRODUCTS, $products, $action, "products_id = '" . (int)$productId . "'");
         if ($action == 'insert') {
             $productId = xtc_db_insert_id();
         }

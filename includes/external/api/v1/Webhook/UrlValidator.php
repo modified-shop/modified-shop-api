@@ -73,8 +73,7 @@ final class UrlValidator
      *
      * @param string $url The webhook URL
      *
-     * @return string[] The addresses; empty when the host does not resolve or
-     *                  when any of its addresses is not public
+     * @return string[] The public IPv4 and IPv6 addresses of the host
      */
     public static function publicAddresses(string $url): array
     {
@@ -83,18 +82,11 @@ final class UrlValidator
             $addresses = [$host];
         } else {
             $addresses = gethostbynamel($host) ?: [];
-            if ($addresses === []) {
-                $addresses = array_column(@dns_get_record($host, DNS_AAAA) ?: [], 'ipv6');
-            }
+            shuffle($addresses);
+            $addresses = array_merge($addresses, array_column(@dns_get_record($host, DNS_AAAA) ?: [], 'ipv6'));
         }
 
-        foreach ($addresses as $address) {
-            if (!self::isPublic((string)$address)) {
-                return [];
-            }
-        }
-
-        return $addresses;
+        return array_values(array_filter($addresses, [self::class, 'isPublic']));
     }
 
     /**

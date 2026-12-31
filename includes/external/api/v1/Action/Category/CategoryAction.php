@@ -56,18 +56,18 @@ final class CategoryAction extends BaseAction
         $this->hydrate($options);
 
         if (isset($this->options[TABLE_CATEGORIES])) {
-            $this->checkNewRows(TABLE_CATEGORIES_DESCRIPTION, true);
+            $this->checkLanguageRows(TABLE_CATEGORIES_DESCRIPTION);
 
-            $categories = $this->InsertUpdateCategory(0, $this->options[TABLE_CATEGORIES]);
-            $categoryId = $categories['categories_id'];
+            $this->writeTogether(function () use ($options, &$categoryId): void {
+                $categoryId = $this->InsertUpdateCategory(0, $options[TABLE_CATEGORIES])['categories_id'];
+                if (isset($options[TABLE_CATEGORIES_DESCRIPTION])) {
+                    $this->InsertUpdateDescription($categoryId, $options[TABLE_CATEGORIES_DESCRIPTION]);
+                }
+            });
         }
 
         if (!isset($categoryId)) {
             throw new Exception('Category ID required');
-        } else {
-            if (isset($this->options[TABLE_CATEGORIES_DESCRIPTION])) {
-                $categories_description = $this->InsertUpdateDescription($categoryId, $this->options[TABLE_CATEGORIES_DESCRIPTION]);
-            }
         }
 
         return $this->GetCategoryDetails($categoryId);
@@ -96,10 +96,6 @@ final class CategoryAction extends BaseAction
                                            WHERE categories_id = '" . (int)$categoryId . "'");
         if (xtc_db_num_rows($category_query) < 1) {
             return $this->errormessage(sprintf('Category not found: %s', $categoryId));
-        } else {
-            if (isset($this->options[TABLE_CATEGORIES])) {
-                $categories = $this->InsertUpdateCategory($categoryId, $this->options[TABLE_CATEGORIES]);
-            }
         }
 
         $category_query = xtc_db_query("SELECT *
@@ -107,11 +103,18 @@ final class CategoryAction extends BaseAction
                                            WHERE categories_id = '" . (int)$categoryId . "'");
         if (xtc_db_num_rows($category_query) < 1) {
             return $this->errormessage(sprintf('Category description not found: %s', $categoryId));
-        } else {
-            if (isset($this->options[TABLE_CATEGORIES_DESCRIPTION])) {
-                $categories_description = $this->InsertUpdateDescription($categoryId, $this->options[TABLE_CATEGORIES_DESCRIPTION]);
-            }
         }
+
+        $this->checkLanguageRows(TABLE_CATEGORIES_DESCRIPTION, "categories_id = '" . (int)$categoryId . "'");
+
+        $this->writeTogether(function () use ($options, $categoryId): void {
+            if (isset($options[TABLE_CATEGORIES])) {
+                $this->InsertUpdateCategory($categoryId, $options[TABLE_CATEGORIES]);
+            }
+            if (isset($options[TABLE_CATEGORIES_DESCRIPTION])) {
+                $this->InsertUpdateDescription($categoryId, $options[TABLE_CATEGORIES_DESCRIPTION]);
+            }
+        });
 
         return $this->GetCategoryDetails($categoryId);
     }
@@ -152,7 +155,7 @@ final class CategoryAction extends BaseAction
         $this->checkTableData(TABLE_CATEGORIES, $categories);
         unset($categories['categories_id']);
 
-        xtc_db_perform(TABLE_CATEGORIES, $categories, $action, "categories_id = '" . (int)$categoryId . "'");
+        $this->writeRow(TABLE_CATEGORIES, $categories, $action, "categories_id = '" . (int)$categoryId . "'");
         if ($action == 'insert') {
             $categoryId = xtc_db_insert_id();
         }

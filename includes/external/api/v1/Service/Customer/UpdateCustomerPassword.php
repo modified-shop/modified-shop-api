@@ -26,7 +26,8 @@ use OpenApi\Attributes as OA;
     tags: ['Customer'],
     summary: 'Set a customer password',
     description: 'Set a new password for the customer with the given Id. The shop stores it hashed and all '
-        . 'refresh tokens of the account are revoked. Not available for admin accounts and for accounts '
+        . 'refresh tokens of the account are revoked. If an error is returned, the old password is still '
+        . 'valid. Not available for admin accounts and for accounts '
         . 'with API access; change their password in the shop.',
     operationId: 'UpdateCustomerPassword',
     parameters: [
@@ -51,7 +52,8 @@ use OpenApi\Attributes as OA;
                     new OA\Property(
                         property: 'customers_password',
                         type: 'string',
-                        description: 'The new password in plain text, or a hash created with password_hash()'
+                        description: 'The new password in plain text, or a hash created with password_hash(). '
+                            . 'A password of 32 hexadecimal digits is rejected, as it looks like an MD5 hash.'
                     )
                 ]
             )

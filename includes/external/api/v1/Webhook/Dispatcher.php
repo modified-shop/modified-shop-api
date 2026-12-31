@@ -44,6 +44,12 @@ final class Dispatcher
     private const REQUEST_TIMEOUT_SECONDS = 10;
 
     /**
+     * Stands for the checked addresses of the receiver. The name never exists
+     * in the DNS, so without them curl has nothing to connect to.
+     */
+    private const PINNED_HOST = 'receiver.invalid';
+
+    /**
      * The response body is irrelevant except for a short excerpt in the error
      * text, so the transfer ends once a receiver sends more than this.
      */
@@ -365,23 +371,31 @@ final class Dispatcher
             return [0, 'host does not resolve to a public address'];
         }
 
-        return $this->post($url, (string)$addresses[array_rand($addresses)], $body, $headers);
+        return $this->post($url, $addresses, $body, $headers);
     }
 
     /**
-     * POST to a URL via one specific IP address.
+     * POST to a URL via the given IP addresses.
+     *
+     * If one cannot be reached, curl connects to the next. The request itself
+     * is only sent once.
      *
      * @param string $url The target URL
-     * @param string $address The IP address to connect to
+     * @param string[] $addresses The IP addresses to connect to
      * @param string $body The raw JSON body
      * @param string[] $headers The request headers
      *
      * @return array{0: int, 1: string} HTTP status (0 on transport error) and error text
      */
-    private function post(string $url, string $address, string $body, array $headers): array
+    private function post(string $url, array $addresses, string $body, array $headers): array
     {
         $received = 0;
         $excerpt = '';
+
+        // Older versions of curl (before 7.59) accept a single address only.
+        if (curl_version()['version_number'] < 0x073B00) {
+            $addresses = array_slice($addresses, 0, 1);
+        }
 
         $curl = curl_init();
         curl_setopt_array($curl, [
@@ -390,7 +404,13 @@ final class Dispatcher
             CURLOPT_POSTFIELDS => $body,
             CURLOPT_HTTPHEADER => $headers,
             // Applies to any host in the URL, so curl never resolves a name itself.
-            CURLOPT_CONNECT_TO => ['::' . (strpos($address, ':') === false ? $address : '[' . $address . ']') . ':'],
+            CURLOPT_CONNECT_TO => ['::' . self::PINNED_HOST . ':'],
+            CURLOPT_RESOLVE => [sprintf(
+                '%s:%d:%s',
+                self::PINNED_HOST,
+                parse_url($url, PHP_URL_PORT) ?: 443,
+                implode(',', $addresses)
+            )],
             CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$received, &$excerpt): int {
                 $received += strlen($chunk);
                 $excerpt = substr($excerpt . $chunk, 0, self::ERROR_EXCERPT_BYTES);

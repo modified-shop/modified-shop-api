@@ -96,7 +96,7 @@ out when Apache resolves the relative rewrite target correctly without it.
 
 Access is granted per customer account in the shop backend (**Customers → API Access**), then used in two steps:
 
-1. **Get a token** - `POST /v1/oauth` with the credentials of a customer that has API access enabled. Credentials may be sent either as request headers (`user`/`username` + `password`) or as form fields (`username` + `password`, e.g. an OAuth2 *password* grant). Returns a short-lived JWT access token (10 minutes) plus a long-lived refresh token (30 days):
+1. **Get a token** - `POST /v1/oauth` with the credentials of a customer that has API access enabled, i.e. holds at least one permission. The email address has to be spelled exactly as in the shop, including upper and lower case. Credentials may be sent either as request headers (`user`/`username` + `password`) or as form fields (`username` + `password`, e.g. an OAuth2 *password* grant). Returns a short-lived JWT access token (10 minutes) plus a long-lived refresh token (30 days):
    ```json
    {
      "access_token": "<JWT>",
@@ -115,8 +115,8 @@ Access is granted per customer account in the shop backend (**Customers → API 
    curl -X POST https://your-shop.tld/api/v1/oauth/refresh \
      -H "refresh_token: <opaque-token>"
    ```
-   The response has the same shape as `/v1/oauth`. Refresh tokens are **rotated**: each refresh invalidates the presented token and returns a new one, so always store the latest `refresh_token`. Tokens are stored only as a hash in the shop database and can be revoked; a refresh is rejected if the account no longer exists, its API access was removed or its password was changed after the token was issued. Of several parallel refreshes with the same token only one succeeds, so refresh from one place at a time.
-4. **Log out** - revoke a refresh token via `POST /v1/oauth/logout` (the token itself is the proof of possession, so no credentials are needed). Add the `all` flag to revoke every refresh token of the account (log out on all devices); this requires a refresh token that is still valid:
+   The response has the same shape as `/v1/oauth`. Refresh tokens are **rotated**: each refresh invalidates the presented token and returns a new one, so always store the latest `refresh_token`. Tokens are stored only as a hash in the shop database and can be revoked; a refresh is rejected if the account no longer exists, its last permission was removed or its password was changed after the token was issued. Of several parallel refreshes with the same token only one succeeds, so refresh from one place at a time.
+4. **Log out** - revoke a refresh token via `POST /v1/oauth/logout` (the token itself is the proof of possession, so no credentials are needed). Add the `all` flag to revoke every refresh token of the account (log out on all devices); this requires a refresh token that a refresh would still accept:
    ```bash
    # revoke this session
    curl -X POST https://your-shop.tld/api/v1/oauth/logout \
@@ -126,11 +126,15 @@ Access is granted per customer account in the shop backend (**Customers → API 
    curl -X POST https://your-shop.tld/api/v1/oauth/logout \
      -H "refresh_token: <opaque-token>" -H "all: true"
    ```
-   Without `all` the call is idempotent and returns `{"success": true}` whenever a token is supplied; with `all` an expired or already used token is answered with `401`. The access token is stateless and simply expires on its own after 10 minutes.
+   Without `all` the call is idempotent and returns `{"success": true}` whenever a token is supplied; with `all` a token that is expired, already used or older than the current password is answered with `401`. The access token is stateless and simply expires on its own after 10 minutes.
 
 In the interactive docs you can skip the manual steps: click **Authorize**, enter the customer's username and password, and Swagger UI fetches the token and attaches it to every request automatically.
 
-Switching the module off (**Modules → System → API Access**) locks the API immediately: the login, the refresh, all data endpoints and the webhook dispatcher answer with `503`, all refresh tokens are revoked and the signing key is renewed. After switching it on again, every client has to log in again. Uninstalling the module also removes all permissions and deactivates the webhook subscriptions.
+Switching the module off (**Modules → System → API Access**) locks the API immediately: the login, the refresh, all data endpoints and the webhook dispatcher answer with `503`, all refresh tokens are revoked and the signing key is renewed. Only the logout (`/v1/oauth/logout`), `/v1/version` and the documentation stay available. After switching it on again, every client has to log in again. Uninstalling the module also removes all permissions and deactivates the webhook subscriptions.
+
+### Updating clients
+
+Access tokens of the previous API version do not name the account and are answered with `401` (`Invalid access token`). Clients then have to refresh once with `POST /v1/oauth/refresh`; refresh tokens of the previous version are still accepted. A client without a usable refresh token has to log in again with `POST /v1/oauth`.
 
 ### HTTPS and reverse proxies
 
@@ -154,8 +158,10 @@ Every endpoint has its own permission, set per account in **Customers → API Ac
 
 ## Data Rules
 
-- **Customers:** responses contain a fixed list of columns. Password hashes, reset and verification keys and columns added by other modules are not returned, and are ignored when sent.
-- **Passwords:** send `customers_password` when creating a customer (plain text, or a hash created by PHP's `password_hash()`); the shop stores a hash. Use `PUT /v1/customers/{id}/password` to change it.
+- **Customers:** responses contain a fixed list of columns. Password hashes, reset and verification keys and columns added by other modules are not returned, and are ignored when sent. The OpenAPI document lists the accepted columns.
+- **Passwords:** send `customers_password` when creating a customer (plain text, or a hash created by PHP's `password_hash()`); the shop stores a hash. Use `PUT /v1/customers/{id}/password` to change it. A password of exactly 32 hexadecimal digits (`0-9`, `a-f`) is rejected, as it cannot be told apart from an MD5 hash, which the customer could not log in with; add a character to use a generated password of that form.
+- **Several parts in one request**, such as `products` and `products_description`, are all checked before the first of them is saved, so a request answered with `400` changes nothing. If the database fails while saving, the answer is `500` and nothing is kept either; only tables without transactions (MyISAM) may keep the parts saved until then. Repeat a `PUT` in this case, and look for an incomplete entry before repeating a `POST`.
+- **Texts** for a language that is not installed in the shop are ignored.
 - **HTML** is only accepted in columns meant for it, such as descriptions and content texts. Other columns accept plain text and simple formatting tags without attributes (e.g. `<b>`), `<span>` with `class` and `style`, and email addresses in angle brackets; anything else is answered with `400`. This includes a `<` directly followed by a letter, so write `a < b` instead of `a<b`.
 - **Scripts** (script tags, event attributes such as `onclick`, `javascript:` links) are rejected in HTML columns too, unless the shop allows them by defining `ADMIN_ALLOW_SCRIPT_CONTENT` as `true` in a file below `/includes/extra/configure/`.
 - **Links and tracking numbers** must not contain quotation marks, apostrophes, backslashes or angle brackets (in links use the encoded form, e.g. `%27`), and links must not use `javascript:`, `data:` or `vbscript:`.
@@ -212,7 +218,7 @@ curl -X POST https://your-shop.tld/api/v1/webhooks \
   -d '{"url": "https://erp.example.com/hooks/shop", "event_types": ["order.created"]}'
 ```
 
-The URL must be `https` and publicly reachable; international host names have to be given in their punycode form. Redirects are not followed. The response contains the signing `secret` **exactly once** - store it immediately, it cannot be retrieved again (create a new subscription if it is lost). Manage subscriptions via `GET/PUT/DELETE /v1/webhooks/{id}`; `GET /v1/webhooks/{id}/deliveries` shows the recent delivery attempts with status and errors for debugging.
+The URL must be `https` and publicly reachable; international host names have to be given in their punycode form. If the host has several public addresses (IPv4 and IPv6), the next one is tried when one cannot be reached. Redirects are not followed. The response contains the signing `secret` **exactly once** - store it immediately, it cannot be retrieved again (create a new subscription if it is lost). Manage subscriptions via `GET/PUT/DELETE /v1/webhooks/{id}`; `GET /v1/webhooks/{id}/deliveries` shows the recent delivery attempts with status and errors for debugging.
 
 ### Receiving and verifying deliveries
 
@@ -252,7 +258,7 @@ Respond with any `2xx` status within 10 seconds to acknowledge.
 
 ### Retries and cleanup
 
-Failed deliveries are retried up to 6 times with increasing backoff (2 min → 10 min → 1 h → 6 h → 24 h). After 10 consecutively failed deliveries a subscription is disabled automatically (`disabled_reason` says so); fix the receiver and re-enable it via `PUT /v1/webhooks/{id}` with `{"active": true}`. Processed events and delivery records are cleaned up automatically after ~30 days.
+A delivery is attempted up to 6 times: once right away and then up to 5 times with increasing backoff (2 min → 10 min → 1 h → 6 h → 24 h). After 10 consecutively failed deliveries a subscription is disabled automatically (`disabled_reason` says so); fix the receiver and re-enable it via `PUT /v1/webhooks/{id}` with `{"active": true}`. Processed events and delivery records are cleaned up automatically after ~30 days.
 
 ## Documentation
 

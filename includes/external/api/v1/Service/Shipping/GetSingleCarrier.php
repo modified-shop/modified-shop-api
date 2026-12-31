@@ -22,7 +22,7 @@ use Psr\Http\Message\ServerRequestInterface;
 use OpenApi\Attributes as OA;
 
 #[OA\Get(
-    path: '/api/v1/shipping/carrier/{Id}',
+    path: '/api/v1/shipping/carriers/{Id}',
     tags: ['Shipping'],
     summary: 'Get single carriers data',
     description: 'Get single carriers data by given Id',
