@@ -15,6 +15,7 @@
 namespace api\v1\Action\Manufacturer;
 
 use api\v1\Action\BaseAction;
+use api\v1\Utility\FileUpload;
 use Exception;
 
 /**
@@ -277,24 +278,18 @@ final class ManufacturerAction extends BaseAction
         if (xtc_db_num_rows($manufacturer_query) < 1) {
             return $this->errormessage(sprintf('Manufacturer not found: %s', $manufacturerId));
         } else {
-            define('_VALID_XTC', true);
+            $upload = FileUpload::accept('manufacturers_image', $this->accepted_image_extensions, $this->accepted_image_mime_types);
 
-            // include needed classes
-            require_once(DIR_FS_CATALOG . DIR_ADMIN . 'includes/classes/' . IMAGE_MANIPULATOR);
-
-            if ($manufacturers_image = xtc_try_upload('manufacturers_image', DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/original_images/', '777', $this->accepted_image_extensions, $this->accepted_image_mime_types)) {
-                $manufacturers_image_name = preg_replace('/[^\d\w\-\_\.]/', '', $manufacturers_image->filename);
-
-                rename(DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/original_images/' . $manufacturers_image->filename, DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/original_images/' . $manufacturers_image_name);
-
-                //image chmod
-                chmod(DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/original_images/' . $manufacturers_image_name, 0644);
-
-                $sql_data_array = ['manufacturers_image' => $manufacturers_image_name];
-                $this->writeRow(TABLE_MANUFACTURERS, $sql_data_array, 'update', "manufacturers_id = '" . (int)$manufacturerId . "'");
-
-                $a = new \image_manipulation(DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/original_images/' . $manufacturers_image_name, MANUFACTURER_IMAGE_WIDTH, MANUFACTURER_IMAGE_HEIGHT, DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/' . $manufacturers_image_name, IMAGE_QUALITY, '');
-                $a->create();
+            if ($upload !== null) {
+                $this->writeTogether(function () use ($manufacturerId, $upload): void {
+                    $directory = DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/';
+                    $sql_data_array = [
+                        'manufacturers_image' => $this->storeImage($upload, $directory . 'original_images/', [
+                            $directory => [MANUFACTURER_IMAGE_WIDTH, MANUFACTURER_IMAGE_HEIGHT],
+                        ]),
+                    ];
+                    $this->writeRow(TABLE_MANUFACTURERS, $sql_data_array, 'update', "manufacturers_id = '" . (int)$manufacturerId . "'");
+                });
             }
         }
 

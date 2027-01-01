@@ -58,6 +58,10 @@ use OpenApi\Attributes as OA;
             description: 'contents data',
         ),
         new OA\Response(
+            response: 400,
+            description: 'file not allowed or too large'
+        ),
+        new OA\Response(
             response: 403,
             description: 'contents not found'
         ),
@@ -75,7 +79,7 @@ use OpenApi\Attributes as OA;
     path: '/api/v1/contents/{Id}/content',
     tags: ['Content'],
     summary: 'Update content for a content data',
-    description: 'Update content for a content data by given Id',
+    description: 'Update content for a content data by given Id. A file can only be sent with POST.',
     operationId: 'UpdateContentContent',
     parameters: [
         new OA\Parameter(
@@ -106,6 +110,10 @@ use OpenApi\Attributes as OA;
         new OA\Response(
             response: 201,
             description: 'contents data',
+        ),
+        new OA\Response(
+            response: 400,
+            description: 'file not allowed or too large'
         ),
         new OA\Response(
             response: 403,

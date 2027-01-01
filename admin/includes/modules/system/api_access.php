@@ -44,10 +44,7 @@ class api_access
                                        WHERE configuration_key = 'MODULE_API_ACCESS_STATUS'");
         $status = xtc_db_fetch_array($status_query);
         if (isset($status['configuration_value']) && $status['configuration_value'] != 'true') {
-            xtc_db_query("UPDATE `api_refresh_tokens`
-                             SET revoked = 1,
-                                 revoked_at = '" . time() . "'
-                           WHERE revoked = 0");
+            xtc_db_query("DELETE FROM `api_refresh_tokens`");
             // a new key also ends the access tokens that are still in use
             xtc_db_query("UPDATE " . TABLE_CONFIGURATION . "
                              SET configuration_value = '" . bin2hex(random_bytes(32)) . "'

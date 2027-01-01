@@ -120,10 +120,10 @@ final class Logout
                 $response->getBody()->write((string)json_encode($data));
                 return $response->withHeader('Content-Type', 'application/json')->withStatus(401);
             }
-            $repository->revokeAllForCustomer((int)$row['customers_id']);
+            $repository->deleteAllForCustomer((int)$row['customers_id']);
         } else {
             /* Idempotent: an unknown or already revoked token is fine. */
-            $repository->revoke($refresh);
+            $repository->delete($refresh);
         }
 
         $response->getBody()->write((string)json_encode(['success' => true]));

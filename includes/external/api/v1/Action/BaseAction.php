@@ -14,6 +14,7 @@
 
 namespace api\v1\Action;
 
+use api\v1\Utility\FileUpload;
 use api\v1\Utility\LoggerHandler;
 use Psr\Log\LoggerInterface;
 use InvalidArgumentException;
@@ -116,6 +117,11 @@ class BaseAction
     private const URL_ATTRIBUTE = '/^(?:action|background|cite|formaction|href|longdesc|poster|src|xlink:href)$/i';
 
     /**
+     * Code of the database warning that a table without transactions kept its rows.
+     */
+    private const WARNING_NOT_ROLLED_BACK = 1196;
+
+    /**
      * @var mixed[]
      */
     protected $options = [
@@ -142,6 +148,13 @@ class BaseAction
      * @var bool
      */
     private $inTransaction = false;
+
+    /**
+     * Files created within writeTogether().
+     *
+     * @var string[]
+     */
+    private $newFiles = [];
 
     /**
      * @var string[]
@@ -730,6 +743,7 @@ class BaseAction
     /**
      * Run several database writes as one: if one fails, none is kept.
      *
+     * The same applies to the files stored by storeFile() and storeImage().
      * Tables without transactions (MyISAM) keep the writes before the failure.
      *
      * @param callable $write Does the writes, throws an exception on failure
@@ -757,14 +771,116 @@ class BaseAction
             }
         } catch (Throwable $e) {
             try {
-                xtc_db_query('ROLLBACK');
+                if ($this->rollBack()) {
+                    array_map('unlink', array_filter($this->newFiles, 'is_file'));
+                }
             } catch (Throwable $ignored) {
                 // The first error is the one to report.
             }
             throw $e;
         } finally {
             $this->inTransaction = false;
+            $this->newFiles = [];
         }
+    }
+
+    /**
+     * Roll back the current transaction.
+     *
+     * @return bool Whether none of its writes is left
+     */
+    private function rollBack(): bool
+    {
+        if (xtc_db_query('ROLLBACK') === false) {
+            return false;
+        }
+
+        $warnings_query = xtc_db_query('SHOW WARNINGS');
+        if ($warnings_query === false) {
+            return false;
+        }
+
+        while ($warning = xtc_db_fetch_array($warnings_query)) {
+            if ((int)$warning['Code'] === self::WARNING_NOT_ROLLED_BACK) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Store an uploaded file and a copy of it, to be called within writeTogether().
+     *
+     * @param FileUpload $upload The file
+     * @param string $directory The directory with a trailing slash
+     * @param string $backupDirectory The directory for a copy, with a trailing slash
+     *
+     * @throws RuntimeException When the file could not be stored
+     *
+     * @return string The file name
+     */
+    protected function storeFile(FileUpload $upload, string $directory, string $backupDirectory): string
+    {
+        $name = $this->storeNewFile($upload, $directory, [$backupDirectory]);
+        if (!copy($directory . $name, $backupDirectory . $name)) {
+            throw new RuntimeException('File could not be stored');
+        }
+
+        return $name;
+    }
+
+    /**
+     * Store an uploaded image with its scaled versions, to be called within writeTogether().
+     *
+     * @param FileUpload $upload The image
+     * @param string $directory The directory of the original with a trailing slash
+     * @param array<string,array{0: int|string, 1: int|string}> $sizes Width and height for each directory
+     *                                                                 of a scaled version
+     *
+     * @throws RuntimeException When the image could not be stored
+     *
+     * @return string The file name
+     */
+    protected function storeImage(FileUpload $upload, string $directory, array $sizes): string
+    {
+        // The image class of the admin does not load without it.
+        if (!defined('_VALID_XTC')) {
+            define('_VALID_XTC', true);
+        }
+        require_once(DIR_FS_CATALOG . DIR_ADMIN . 'includes/classes/' . IMAGE_MANIPULATOR);
+
+        $name = $this->storeNewFile($upload, $directory, array_keys($sizes));
+        foreach ($sizes as $target => [$width, $height]) {
+            $image = new \image_manipulation($directory . $name, $width, $height, $target . $name, IMAGE_QUALITY, '');
+            $image->create();
+            if (!is_file($target . $name)) {
+                throw new RuntimeException('Image could not be stored');
+            }
+        }
+
+        return $name;
+    }
+
+    /**
+     * Store an uploaded file and note it for the case that the data is not saved.
+     *
+     * @param FileUpload $upload The file
+     * @param string $directory The directory with a trailing slash
+     * @param string[] $copies The directories that get a file of the same name
+     *
+     * @throws RuntimeException When the file could not be stored
+     *
+     * @return string The file name
+     */
+    private function storeNewFile(FileUpload $upload, string $directory, array $copies): string
+    {
+        $name = $upload->store($directory, $copies);
+        foreach ([$directory, ...$copies] as $path) {
+            $this->newFiles[] = $path . $name;
+        }
+
+        return $name;
     }
 
     /**

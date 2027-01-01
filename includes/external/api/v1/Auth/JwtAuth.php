@@ -16,6 +16,7 @@ namespace api\v1\Auth;
 
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Slim\Exception\HttpUnauthorizedException;
 use OpenApi\Attributes as OA;
 
 #[OA\Post(
@@ -108,12 +109,20 @@ final class JwtAuth
         TokenIssuer::secret();
 
         /* Set by the Authentication middleware, which verified the credentials. */
+        $customersId = (int)$request->getAttribute(Authentication::ATTRIBUTE_ID);
         $data = $this->tokenIssuer->issue(
             (string)$request->getAttribute(Authentication::ATTRIBUTE_EMAIL),
-            (int)$request->getAttribute(Authentication::ATTRIBUTE_ID),
+            $customersId,
             (string)$request->getAttribute(Authentication::ATTRIBUTE_PASSWORD_MARK),
             RequestField::read($request, 'device_id')
         );
+
+        /* If the access was withdrawn in the meantime, this session was stored */
+        /* too late to be ended with the others. */
+        if (ApiAccount::byId($customersId) === null) {
+            (new RefreshTokenRepository())->delete($data['refresh_token']);
+            throw new HttpUnauthorizedException($request, 'Authentication failed');
+        }
 
         // Build the HTTP response
         $response->getBody()->write((string)json_encode($data));

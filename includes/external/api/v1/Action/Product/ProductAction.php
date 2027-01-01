@@ -15,6 +15,7 @@
 namespace api\v1\Action\Product;
 
 use api\v1\Action\BaseAction;
+use api\v1\Utility\FileUpload;
 use Exception;
 use InvalidArgumentException;
 
@@ -325,26 +326,13 @@ final class ProductAction extends BaseAction
         if (xtc_db_num_rows($product_query) < 1) {
             return $this->errormessage(sprintf('Product not found: %s', $productId));
         } else {
-            define('_VALID_XTC', true);
+            $upload = FileUpload::accept('products_image', $this->accepted_image_extensions, $this->accepted_image_mime_types);
 
-            // include needed classes
-            require_once(DIR_FS_CATALOG . DIR_ADMIN . 'includes/classes/' . IMAGE_MANIPULATOR);
-
-            if ($products_image = xtc_try_upload('products_image', DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/', '777', $this->accepted_image_extensions, $this->accepted_image_mime_types)) {
-                $products_image_name = preg_replace('/[^\d\w\-\_\.]/', '', $products_image->filename);
-
-                rename(DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image->filename, DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image_name);
-
-                //image chmod
-                chmod(DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image_name, 0644);
-
-                $sql_data_array = ['products_image' => $products_image_name];
-                $this->writeRow(TABLE_PRODUCTS, $sql_data_array, 'update', "products_id = '" . (int)$productId . "'");
-
-                foreach ($this->images_type_array as $image_type) {
-                    $a = new \image_manipulation(DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image_name, constant('PRODUCT_IMAGE_' . strtoupper($image_type) . '_WIDTH'), constant('PRODUCT_IMAGE_' . strtoupper($image_type) . '_HEIGHT'), DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/' . strtolower($image_type) . '_images/' . $products_image_name, IMAGE_QUALITY, '');
-                    $a->create();
-                }
+            if ($upload !== null) {
+                $this->writeTogether(function () use ($productId, $upload): void {
+                    $sql_data_array = ['products_image' => $this->storeProductImage($upload)];
+                    $this->writeRow(TABLE_PRODUCTS, $sql_data_array, 'update', "products_id = '" . (int)$productId . "'");
+                });
             }
         }
 
@@ -376,10 +364,7 @@ final class ProductAction extends BaseAction
         if (xtc_db_num_rows($products_query) < 1) {
             return $this->errormessage(sprintf('Product not found: %s', $productId));
         } else {
-            define('_VALID_XTC', true);
-
-            // include needed classes
-            require_once(DIR_FS_CATALOG . DIR_ADMIN . 'includes/classes/' . IMAGE_MANIPULATOR);
+            $upload = FileUpload::accept('image_name', $this->accepted_image_extensions, $this->accepted_image_mime_types);
 
             $imageId = null;
             $where = '';
@@ -409,31 +394,37 @@ final class ProductAction extends BaseAction
             $this->checkTableData(TABLE_PRODUCTS_IMAGES, $images);
             $this->checkLanguageRows(TABLE_PRODUCTS_IMAGES_DESCRIPTION, $where, $options);
 
-            $this->writeTogether(function () use ($productId, $options, $images, $action, $where, &$imageId): void {
-                $this->writeRow(TABLE_PRODUCTS_IMAGES, $images, $action, $where);
-                $imageId = $imageId ?? (int)xtc_db_insert_id();
-                $this->InsertUpdateImagesDescription($productId, $imageId, $options);
-            });
-
-            if ($products_image = xtc_try_upload('image_name', DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/', '777', $this->accepted_image_extensions, $this->accepted_image_mime_types)) {
-                $products_image_name = preg_replace('/[^\d\w\-\_\.]/', '', $products_image->filename);
-
-                rename(DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image->filename, DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image_name);
-
-                //image chmod
-                chmod(DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image_name, 0644);
-
-                $sql_data_array = ['image_name' => $products_image_name];
-                $this->writeRow(TABLE_PRODUCTS_IMAGES, $sql_data_array, 'update', "image_id = '" . (int)$imageId . "'");
-
-                foreach ($this->images_type_array as $image_type) {
-                    $a = new \image_manipulation(DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image_name, constant('PRODUCT_IMAGE_' . strtoupper($image_type) . '_WIDTH'), constant('PRODUCT_IMAGE_' . strtoupper($image_type) . '_HEIGHT'), DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/' . strtolower($image_type) . '_images/' . $products_image_name, IMAGE_QUALITY, '');
-                    $a->create();
+            $this->writeTogether(function () use ($productId, $options, $upload, $images, $action, $where, $imageId): void {
+                if ($upload !== null) {
+                    $images['image_name'] = $this->storeProductImage($upload);
                 }
-            }
+                $this->writeRow(TABLE_PRODUCTS_IMAGES, $images, $action, $where);
+                $this->InsertUpdateImagesDescription($productId, $imageId ?? (int)xtc_db_insert_id(), $options);
+            });
         }
 
         return $this->GetProductImages($productId);
+    }
+
+    /**
+     * Store an image of a product in all sizes.
+     *
+     * @param FileUpload $upload The image
+     *
+     * @return string The file name
+     */
+    private function storeProductImage(FileUpload $upload): string
+    {
+        $directory = DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/';
+        $sizes = [];
+        foreach ($this->images_type_array as $image_type) {
+            $sizes[$directory . strtolower($image_type) . '_images/'] = [
+                constant('PRODUCT_IMAGE_' . strtoupper($image_type) . '_WIDTH'),
+                constant('PRODUCT_IMAGE_' . strtoupper($image_type) . '_HEIGHT'),
+            ];
+        }
+
+        return $this->storeImage($upload, $directory . 'original_images/', $sizes);
     }
 
     /**
@@ -742,12 +733,35 @@ final class ProductAction extends BaseAction
             $languages_query = xtc_db_query("SELECT *
                                                  FROM " . TABLE_LANGUAGES);
             while ($languages = xtc_db_fetch_array($languages_query)) {
+                $upload = FileUpload::accept(
+                    'content_file',
+                    array_merge(
+                        $this->accepted_image_extensions,
+                        $this->accepted_file_extensions,
+                        $this->accepted_extfile_extensions,
+                        $this->accepted_audio_extensions,
+                        $this->accepted_movie_extensions,
+                        $this->accepted_compressed_extensions
+                    ),
+                    array_merge(
+                        $this->accepted_image_mime_types,
+                        $this->accepted_file_mime_types,
+                        $this->accepted_extfile_mime_types,
+                        $this->accepted_audio_mime_types,
+                        $this->accepted_movie_mime_types,
+                        $this->accepted_compressed_mime_types
+                    ),
+                    $languages['code']
+                );
+
                 if (!$this->hasLanguageOptions($languages['code'])) {
+                    if ($upload !== null) {
+                        return $this->errormessage(sprintf('%s: content_file needs another column', $languages['code']), 400);
+                    }
                     continue;
                 }
 
                 $where = '';
-                $contentId = null;
                 if (isset($this->options[$languages['code']]['content_id'])) {
                     $contentId = (int)$this->options[$languages['code']]['content_id'];
                     $where = "AND content_id = '" . (int)$contentId . "'";
@@ -777,40 +791,21 @@ final class ProductAction extends BaseAction
                     $action,
                     "products_id = '" . (int)$productId . "' " . $where
                 );
-                $operationIndex = array_key_last($operations);
-                $operations[$operationIndex]['content_id'] = $contentId;
-                $operations[$operationIndex]['language_code'] = $languages['code'];
+                $operations[array_key_last($operations)]['upload'] = $upload;
             }
 
-            $this->writeTogether(function () use (&$operations): void {
+            $this->writeTogether(function () use ($operations): void {
                 foreach ($operations as $index => $operation) {
-                    $this->writeRow(
-                        $operation['table'],
-                        $operation['data'],
-                        $operation['action'],
-                        $operation['where']
-                    );
-                    $operations[$index]['content_id'] = $operation['content_id'] ?? xtc_db_insert_id();
+                    if ($operation['upload'] !== null) {
+                        $operations[$index]['data']['content_file'] = $this->storeFile(
+                            $operation['upload'],
+                            DIR_FS_CATALOG . 'media/products/',
+                            DIR_FS_CATALOG . 'media/products/backup/'
+                        );
+                    }
                 }
+                $this->executeTableOperations($operations);
             });
-
-            foreach ($operations as $operation) {
-                $contentId = $operation['content_id'];
-                $languageCode = $operation['language_code'];
-
-                if ($content_file = xtc_try_upload(array($languageCode => 'content_file'), DIR_FS_CATALOG . 'media/products/', '777', array_merge($this->accepted_image_extensions, $this->accepted_file_extensions, $this->accepted_extfile_extensions, $this->accepted_audio_extensions, $this->accepted_movie_extensions, $this->accepted_compressed_extensions), array_merge($this->accepted_image_mime_types, $this->accepted_file_mime_types, $this->accepted_extfile_mime_types, $this->accepted_audio_mime_types, $this->accepted_movie_mime_types, $this->accepted_compressed_mime_types))) {
-                    $content_file_name = preg_replace('/[^\d\w\-\_\.]/', '', $content_file->filename);
-
-                    rename(DIR_FS_CATALOG . 'media/products/' . $content_file->filename, DIR_FS_CATALOG . 'media/products/' . $content_file_name);
-                    copy(DIR_FS_CATALOG . 'media/products/' . $content_file_name, DIR_FS_CATALOG . 'media/products/backup/' . $content_file_name);
-
-                    //content chmod
-                    chmod(DIR_FS_CATALOG . 'media/products/' . $content_file_name, 0644);
-
-                    $sql_data_array = ['content_file' => $content_file_name];
-                    $this->writeRow(TABLE_PRODUCTS_CONTENT, $sql_data_array, 'update', "content_id = '" . (int)$contentId . "'");
-                }
-            }
         }
 
         return $this->GetProductContent($productId);

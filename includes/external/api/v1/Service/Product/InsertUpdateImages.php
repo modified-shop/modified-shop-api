@@ -72,6 +72,10 @@ use OpenApi\Attributes as OA;
             description: 'product images data',
         ),
         new OA\Response(
+            response: 400,
+            description: 'file not allowed or too large'
+        ),
+        new OA\Response(
             response: 403,
             description: 'product not found'
         ),

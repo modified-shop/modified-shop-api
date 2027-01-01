@@ -232,7 +232,7 @@ final class CustomerAction extends BaseAction
         ];
         // The password comes last, so an error always means that the old one is still valid.
         $this->writeTogether(function () use ($customerId, $sql_data_array): void {
-            (new RefreshTokenRepository())->revokeAllForCustomer($customerId);
+            (new RefreshTokenRepository())->deleteAllForCustomer($customerId);
             $this->writeRow(TABLE_CUSTOMERS, $sql_data_array, 'update', "customers_id = '" . (int)$customerId . "'");
         });
 

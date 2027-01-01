@@ -15,6 +15,7 @@
 namespace api\v1\Action\Category;
 
 use api\v1\Action\BaseAction;
+use api\v1\Utility\FileUpload;
 use Exception;
 
 /**
@@ -309,30 +310,28 @@ final class CategoryAction extends BaseAction
         if (xtc_db_num_rows($category_query) < 1) {
             return $this->errormessage(sprintf('Category not found: %s', $categoryId));
         } else {
-            define('_VALID_XTC', true);
-
-            // include needed classes
-            require_once(DIR_FS_CATALOG . DIR_ADMIN . 'includes/classes/' . IMAGE_MANIPULATOR);
-
+            $uploads = [];
             foreach ($this->images_type_array as $image_type) {
-                if ($categories_image = xtc_try_upload('categories_image' . $image_type, DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/original_images/', '777', $this->accepted_image_extensions, $this->accepted_image_mime_types)) {
-                    $categories_image_name = preg_replace('/[^\d\w\-\_\.]/', '', $categories_image->filename);
-
-                    rename(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/original_images/' . $categories_image->filename, DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/original_images/' . $categories_image_name);
-
-                    //image chmod
-                    chmod(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/original_images/' . $categories_image_name, 0644);
-
-                    $sql_data_array = ['categories_image' . $image_type => $categories_image_name];
-                    $this->writeRow(TABLE_CATEGORIES, $sql_data_array, 'update', "categories_id = '" . (int)$categoryId . "'");
-
-                    if (is_file(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/' . $categories_image_name)) {
-                        unlink(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/' . $categories_image_name);
-                    }
-
-                    $a = new \image_manipulation(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/original_images/' . $categories_image_name, constant('CATEGORIES_IMAGE' . strtoupper($image_type) . '_WIDTH'), constant('CATEGORIES_IMAGE' . strtoupper($image_type) . '_HEIGHT'), DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/' . $categories_image_name, IMAGE_QUALITY, '');
-                    $a->create();
+                $upload = FileUpload::accept('categories_image' . $image_type, $this->accepted_image_extensions, $this->accepted_image_mime_types);
+                if ($upload !== null) {
+                    $uploads[$image_type] = $upload;
                 }
+            }
+
+            if ($uploads !== []) {
+                $this->writeTogether(function () use ($categoryId, $uploads): void {
+                    $directory = DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/';
+                    $sql_data_array = [];
+                    foreach ($uploads as $image_type => $upload) {
+                        $sql_data_array['categories_image' . $image_type] = $this->storeImage($upload, $directory . 'original_images/', [
+                            $directory => [
+                                constant('CATEGORIES_IMAGE' . strtoupper($image_type) . '_WIDTH'),
+                                constant('CATEGORIES_IMAGE' . strtoupper($image_type) . '_HEIGHT'),
+                            ],
+                        ]);
+                    }
+                    $this->writeRow(TABLE_CATEGORIES, $sql_data_array, 'update', "categories_id = '" . (int)$categoryId . "'");
+                });
             }
         }
         return null;

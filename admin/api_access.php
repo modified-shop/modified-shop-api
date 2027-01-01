@@ -43,16 +43,17 @@ if (isset($_GET['action']) && $_GET['action'] == 'save' && isset($_POST['api_acc
         }
     }
 
-    xtc_db_query("INSERT IGNORE INTO `api_access` (customers_id) VALUES ('" . $customers_id . "')");
-    xtc_db_perform('api_access', $sql_data_array, 'update', "customers_id = '" . $customers_id . "'");
+    $saved = xtc_db_query("INSERT IGNORE INTO `api_access` (customers_id) VALUES ('" . $customers_id . "')") !== false
+        && xtc_db_perform('api_access', $sql_data_array, 'update', "customers_id = '" . $customers_id . "'") !== false;
 
     // otherwise a session could be continued once permissions are granted again
-    if (!in_array(1, $sql_data_array, true)) {
-        $sql_data_array = array(
-            'revoked' => 1,
-            'revoked_at' => time(),
-        );
-        xtc_db_perform('api_refresh_tokens', $sql_data_array, 'update', "customers_id = '" . $customers_id . "' AND revoked = 0");
+    if ($saved && !in_array(1, $sql_data_array, true)) {
+        $saved = xtc_db_query("DELETE FROM `api_refresh_tokens` WHERE customers_id = '" . $customers_id . "'") !== false;
+    }
+
+    if (!$saved) {
+        $messageStack->add_session(ERROR_API_ACCESS_NOT_SAVED, 'error');
+        xtc_redirect(xtc_href_link(basename($PHP_SELF), xtc_get_all_get_params(array('action')), 'NONSSL'));
     }
 
     xtc_redirect($customers_link);

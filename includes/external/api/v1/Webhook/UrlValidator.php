@@ -73,20 +73,41 @@ final class UrlValidator
      *
      * @param string $url The webhook URL
      *
-     * @return string[] The public IPv4 and IPv6 addresses of the host
+     * @return string[] The public IPv4 and IPv6 addresses of the host in turn
      */
     public static function publicAddresses(string $url): array
     {
         $host = self::host($url);
         if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
-            $addresses = [$host];
-        } else {
-            $addresses = gethostbynamel($host) ?: [];
-            shuffle($addresses);
-            $addresses = array_merge($addresses, array_column(@dns_get_record($host, DNS_AAAA) ?: [], 'ipv6'));
+            return array_filter([$host], [self::class, 'isPublic']);
         }
 
-        return array_values(array_filter($addresses, [self::class, 'isPublic']));
+        return self::inTurn(
+            array_filter(gethostbynamel($host) ?: [], [self::class, 'isPublic']),
+            array_filter(array_column(@dns_get_record($host, DNS_AAAA) ?: [], 'ipv6'), [self::class, 'isPublic'])
+        );
+    }
+
+    /**
+     * Mix the addresses of both families, so that one without a connection
+     * leaves time for the other.
+     *
+     * @param string[] $ipv4 The IPv4 addresses
+     * @param string[] $ipv6 The IPv6 addresses
+     *
+     * @return string[] The addresses in turn, each family in random order
+     */
+    private static function inTurn(array $ipv4, array $ipv6): array
+    {
+        shuffle($ipv4);
+        shuffle($ipv6);
+
+        $addresses = [];
+        while ($ipv4 !== [] || $ipv6 !== []) {
+            array_push($addresses, ...array_splice($ipv4, 0, 1), ...array_splice($ipv6, 0, 1));
+        }
+
+        return $addresses;
     }
 
     /**

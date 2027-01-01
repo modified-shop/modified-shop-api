@@ -116,7 +116,7 @@ Access is granted per customer account in the shop backend (**Customers → API 
    curl -X POST https://your-shop.tld/api/v1/oauth/refresh \
      -H "refresh_token: <opaque-token>"
    ```
-   The response has the same shape as `/v1/oauth`. Refresh tokens are **rotated**: each refresh invalidates the presented token and returns a new one, so always store the latest `refresh_token`. Tokens are stored only as a hash in the shop database and can be revoked; a refresh is rejected if the account no longer exists, its last permission was removed or its password was changed after the token was issued. Removing the last permission in the shop ends all sessions of the account; they stay closed when permissions are granted again. A token issued with a `device_id` also has to be refreshed with the same `device_id`. Of several parallel refreshes with the same token only one succeeds, so refresh from one place at a time.
+   The response has the same shape as `/v1/oauth`. Refresh tokens are **rotated**: each refresh invalidates the presented token and returns a new one, so always store the latest `refresh_token`. Tokens are stored only as a hash in the shop database and can be revoked; a refresh is rejected if the account no longer exists, its last permission was removed or its password was changed after the token was issued. Removing the last permission in the shop ends all sessions of the account: their refresh tokens are deleted, so a new login is needed after permissions are granted again. An access token that is already issued is refused while the permission is missing, but accepted again if the permission returns before it expires (at most 10 minutes). Presenting a token again more than 15 seconds after it was exchanged counts as theft and ends all sessions of the account. A token issued with a `device_id` also has to be refreshed with the same `device_id`. Of several parallel refreshes with the same token only one succeeds, so refresh from one place at a time.
 4. **Log out** - revoke a refresh token via `POST /v1/oauth/logout` (the token itself is the proof of possession, so no credentials are needed). Add the `all` flag to revoke every refresh token of the account (log out on all devices); this requires a valid refresh token of an account that still has API access and the same password. The `device_id` is not needed:
    ```bash
    # revoke this session
@@ -161,7 +161,7 @@ Every endpoint has its own permission, set per account in **Customers → API Ac
 
 - **Customers:** responses contain a fixed list of columns. Password hashes, reset and verification keys and columns added by other modules are not returned, and are ignored when sent. The OpenAPI document lists the accepted columns.
 - **Passwords:** send `customers_password` when creating a customer (plain text, or a hash created by PHP's `password_hash()`); the shop stores a hash. Use `PUT /v1/customers/{id}/password` to change it. A password of exactly 32 hexadecimal digits (`0-9`, `a-f`) is rejected, as it cannot be told apart from an MD5 hash, which the customer could not log in with; add a character to use a generated password of that form.
-- **Several parts in one request**, such as `products` and `products_description`, are all checked before the first of them is saved, so a request answered with `400` changes nothing. If the database fails while saving, nothing is kept either; only tables without transactions (MyISAM) may keep the parts saved until then. Repeat a `PUT` in this case, and look for an incomplete entry before repeating a `POST`.
+- **Several parts in one request**, such as `products` and `products_description`, are all checked before the first of them is saved, so a request answered with `400` changes nothing. If the database fails while saving, nothing is kept either, including uploaded files; only tables without transactions (MyISAM) may keep the parts saved until then. Repeat a `PUT` in this case, and look for an incomplete entry before repeating a `POST`.
 - **Errors while saving:** a create or update the database could not carry out is answered with `500`.
 - **Length and type:** a value that is too long for its column, or no number where one is expected, is answered with `400`. The message names the column.
 - **Texts** for a language that is not installed in the shop are ignored.
@@ -199,6 +199,25 @@ All routes are served under `/api/v1/` (Slim group `/v1`). Resources cover full 
 | Schema | `/schema/{table}` |
 | Webhooks | `/webhooks` (subscriptions, event types, delivery log) |
 
+### File uploads
+
+Images and files are sent as `multipart/form-data`, always with `POST`, as PHP does not read files from a `PUT` request. Content files are sent per language, together with at least one other column:
+
+```bash
+curl -X POST https://your-shop.tld/api/v1/products/1/image \
+  -H "Authorization: Bearer <token>" -F "products_image=@image.jpg"
+
+curl -X POST https://your-shop.tld/api/v1/products/1/content \
+  -H "Authorization: Bearer <token>" -F "de[content_name]=Manual" -F "de[content_file]=@manual.pdf"
+```
+
+A file that is not accepted is answered with `400` and nothing is changed:
+
+- The file type has to be one the shop accepts in its admin.
+- Images may have up to 50 megapixels.
+- SVG files must be well-formed and must not contain scripts, event attributes, `javascript:` links, embedded HTML or entity declarations.
+- The size is limited by `upload_max_filesize` and `post_max_size` in the PHP configuration.
+
 ## Webhooks
 
 Instead of polling, external systems (ERPs, apps) can subscribe to shop events and get notified by a signed HTTP POST. Currently available event type: `order.created` (fired when an order is placed in the checkout).
@@ -221,7 +240,7 @@ curl -X POST https://your-shop.tld/api/v1/webhooks \
   -d '{"url": "https://erp.example.com/hooks/shop", "event_types": ["order.created"]}'
 ```
 
-The URL must be `https` and publicly reachable; international host names have to be given in their punycode form. If the host has several public addresses (IPv4 and IPv6), the next one is tried when no connection to one can be established, within a limit of 10 seconds per delivery. An outgoing proxy is asked to connect to the checked address, not to the host name. Redirects are not followed. The response contains the signing `secret` **exactly once** - store it immediately, it cannot be retrieved again (create a new subscription if it is lost). Manage subscriptions via `GET/PUT/DELETE /v1/webhooks/{id}`; `GET /v1/webhooks/{id}/deliveries` shows the recent delivery attempts with status and errors for debugging.
+The URL must be `https` and publicly reachable; international host names have to be given in their punycode form. If the host has several public addresses (IPv4 and IPv6), the next one is tried when no connection to one can be established, alternating between IPv4 and IPv6. All tries together may take up to 10 seconds per delivery, not counting the name resolution. An outgoing proxy is asked to connect to the checked address, not to the host name. Redirects are not followed. The response contains the signing `secret` **exactly once** - store it immediately, it cannot be retrieved again (create a new subscription if it is lost). Manage subscriptions via `GET/PUT/DELETE /v1/webhooks/{id}`; `GET /v1/webhooks/{id}/deliveries` shows the recent delivery attempts with status and errors for debugging.
 
 ### Receiving and verifying deliveries
 

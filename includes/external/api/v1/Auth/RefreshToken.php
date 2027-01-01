@@ -129,7 +129,17 @@ final class RefreshToken
             return $this->unauthorized($response, "Invalid refresh token");
         }
 
-        /* Revoked token presented again. */
+        /* Account gone, access removed or password changed since the login: */
+        /* the token has ended. That is checked first, as an old token says */
+        /* nothing about the sessions started since. The subject (email) is */
+        /* resolved fresh so it stays current. */
+        $account = ApiAccount::byRefreshToken($row, $refresh);
+        if ($account === null) {
+            $repository->delete($refresh);
+            return $this->unauthorized($response, "Invalid refresh token");
+        }
+
+        /* Rotated token presented again. */
         if ((int)$row['revoked'] === 1) {
             $revokedAt = isset($row['revoked_at']) ? (int)$row['revoked_at'] : 0;
 
@@ -141,8 +151,8 @@ final class RefreshToken
             }
 
             /* Otherwise a rotated token is being replayed: treat as theft, */
-            /* revoke every session of the account and log it for the merchant. */
-            $repository->revokeAllForCustomer($customersId);
+            /* end every session of the account and log it for the merchant. */
+            $repository->deleteAllForCustomer($customersId);
             $this->loggerHandler->createLogger()->warning(
                 'Refresh token reuse detected; revoked all sessions',
                 [
@@ -160,7 +170,7 @@ final class RefreshToken
         /* is treated like reuse: whoever presented it is not the original device. */
         $boundDeviceId = isset($row['device_id']) ? (string)$row['device_id'] : '';
         if ($boundDeviceId !== '' && $boundDeviceId !== $deviceId) {
-            $repository->revokeAllForCustomer($customersId);
+            $repository->deleteAllForCustomer($customersId);
             $this->loggerHandler->createLogger()->warning(
                 'Refresh token device mismatch; revoked all sessions',
                 [
@@ -168,15 +178,6 @@ final class RefreshToken
                 ]
             );
 
-            return $this->unauthorized($response, "Invalid refresh token");
-        }
-
-        /* Account gone, access removed or password changed since the login: */
-        /* burn the token and reject. The subject (email) is resolved fresh so */
-        /* it stays current. */
-        $account = ApiAccount::byRefreshToken($row, $refresh);
-        if ($account === null) {
-            $repository->revoke($refresh);
             return $this->unauthorized($response, "Invalid refresh token");
         }
 
@@ -190,7 +191,7 @@ final class RefreshToken
             $deviceId
         );
         if (!$repository->revoke($refresh)) {
-            $repository->revoke($data['refresh_token']);
+            $repository->delete($data['refresh_token']);
             return $this->unauthorized($response, "Invalid refresh token");
         }
 

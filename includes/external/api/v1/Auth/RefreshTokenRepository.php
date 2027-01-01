@@ -18,7 +18,7 @@ namespace api\v1\Auth;
  * Persistence for opaque refresh tokens.
  *
  * Only a SHA-256 hash of each refresh token is stored, so a database leak does
- * not expose usable tokens. Rows can be revoked (logout / rotation) and expire.
+ * not expose usable tokens. Rows are revoked by a rotation, deleted by a logout and expire.
  */
 final class RefreshTokenRepository
 {
@@ -110,10 +110,14 @@ final class RefreshTokenRepository
     }
 
     /**
-     * Revoke a single refresh token.
+     * Revoke a refresh token that is replaced by a new one.
      *
      * The conditional update is what makes a rotation single-use: of several
      * concurrent callers only one is told that it revoked the token.
+     *
+     * The row is kept, as the token being presented again means that it was
+     * copied. Sessions that end in any other way are deleted instead, because
+     * their clients may not know about it yet.
      *
      * @param string $token The plain refresh token
      *
@@ -133,21 +137,34 @@ final class RefreshTokenRepository
     }
 
     /**
-     * Revoke every refresh token belonging to a customer (e.g. full logout).
+     * Delete a refresh token that can still be used.
      *
-     * @param int $customersId The customer id
+     * @param string $token The plain refresh token
      *
-     * @throws \RuntimeException When the update failed
+     * @throws \RuntimeException When the token could not be deleted
      *
      * @return void
      */
-    public function revokeAllForCustomer(int $customersId): void
+    public function delete(string $token): void
     {
-        self::query("UPDATE `api_refresh_tokens`
-                        SET revoked = 1,
-                            revoked_at = '" . time() . "'
-                      WHERE customers_id = '" . (int)$customersId . "'
+        self::query("DELETE FROM `api_refresh_tokens`
+                      WHERE token_hash = '" . xtc_db_input(self::hash($token)) . "'
                         AND revoked = 0");
+    }
+
+    /**
+     * Delete every refresh token belonging to a customer (e.g. full logout).
+     *
+     * @param int $customersId The customer id
+     *
+     * @throws \RuntimeException When the tokens could not be deleted
+     *
+     * @return void
+     */
+    public function deleteAllForCustomer(int $customersId): void
+    {
+        self::query("DELETE FROM `api_refresh_tokens`
+                      WHERE customers_id = '" . (int)$customersId . "'");
     }
 
     /**

@@ -61,6 +61,10 @@ use OpenApi\Attributes as OA;
             description: 'manufacturers data',
         ),
         new OA\Response(
+            response: 400,
+            description: 'file not allowed or too large'
+        ),
+        new OA\Response(
             response: 403,
             description: 'manufacturer not found'
         ),
