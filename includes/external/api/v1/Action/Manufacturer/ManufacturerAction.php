@@ -247,9 +247,8 @@ final class ManufacturerAction extends BaseAction
             if (!isset($this->options['products_id'])) {
                 throw new Exception(sprintf('Product ID required'));
             } else {
-                xtc_db_query("UPDATE " . TABLE_PRODUCTS . " 
-                                   SET manufacturers_id = '" . (int)$manufacturerId . "'
-                                 WHERE products_id = '" . (int)$this->options['products_id'] . "'");
+                $sql_data_array = ['manufacturers_id' => (int)$manufacturerId];
+                $this->writeRow(TABLE_PRODUCTS, $sql_data_array, 'update', "products_id = '" . (int)$this->options['products_id'] . "'");
             }
         }
 
@@ -291,9 +290,8 @@ final class ManufacturerAction extends BaseAction
                 //image chmod
                 chmod(DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/original_images/' . $manufacturers_image_name, 0644);
 
-                xtc_db_query("UPDATE " . TABLE_MANUFACTURERS . "
-                                   SET manufacturers_image = '" . xtc_db_input($manufacturers_image_name) . "'
-                                 WHERE manufacturers_id = '" . (int)$manufacturerId . "'");
+                $sql_data_array = ['manufacturers_image' => $manufacturers_image_name];
+                $this->writeRow(TABLE_MANUFACTURERS, $sql_data_array, 'update', "manufacturers_id = '" . (int)$manufacturerId . "'");
 
                 $a = new \image_manipulation(DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/original_images/' . $manufacturers_image_name, MANUFACTURER_IMAGE_WIDTH, MANUFACTURER_IMAGE_HEIGHT, DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/' . $manufacturers_image_name, IMAGE_QUALITY, '');
                 $a->create();

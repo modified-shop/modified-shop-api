@@ -16,7 +16,6 @@ namespace api\v1\Action;
 
 use api\v1\Utility\LoggerHandler;
 use Psr\Log\LoggerInterface;
-use Exception;
 use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
@@ -294,7 +293,7 @@ class BaseAction
      *
      * @param string $table Database table, also the name of the submitted part
      *
-     * @throws Exception When a value is not allowed
+     * @throws InvalidArgumentException When a value is not allowed
      *
      * @return void
      */
@@ -311,14 +310,15 @@ class BaseAction
      *
      * @param string $table Database table, also the name of the submitted part
      * @param string $where Condition for the stored rows, empty for a new entry
+     * @param mixed[]|null $part The texts by language, if they are not in a part of their own
      *
-     * @throws Exception When a value is not allowed
+     * @throws InvalidArgumentException When a value is not allowed
      *
      * @return void
      */
-    protected function checkLanguageRows(string $table, string $where = ''): void
+    protected function checkLanguageRows(string $table, string $where = '', ?array $part = null): void
     {
-        $texts = array_filter($this->submittedPart($table), 'is_array');
+        $texts = array_filter($part ?? $this->submittedPart($table), 'is_array');
         if ($texts === []) {
             return;
         }
@@ -628,7 +628,7 @@ class BaseAction
      * @param string $table
      * @param array $data
      *
-     * @throws Exception
+     * @throws InvalidArgumentException When a value does not fit into its column
      *
      * @return void
      */
@@ -654,7 +654,7 @@ class BaseAction
         }
 
         if (count($error) > 0) {
-            throw new Exception(json_encode($error));
+            throw new InvalidArgumentException((string)json_encode($error));
         }
     }
 
@@ -747,14 +747,20 @@ class BaseAction
         }
 
         $this->inTransaction = true;
-        xtc_db_query('START TRANSACTION');
         try {
+            if (xtc_db_query('START TRANSACTION') === false) {
+                throw new RuntimeException('Data could not be saved');
+            }
             $write();
             if (xtc_db_query('COMMIT') === false) {
                 throw new RuntimeException('Data could not be saved');
             }
         } catch (Throwable $e) {
-            xtc_db_query('ROLLBACK');
+            try {
+                xtc_db_query('ROLLBACK');
+            } catch (Throwable $ignored) {
+                // The first error is the one to report.
+            }
             throw $e;
         } finally {
             $this->inTransaction = false;

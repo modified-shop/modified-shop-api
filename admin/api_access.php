@@ -46,6 +46,15 @@ if (isset($_GET['action']) && $_GET['action'] == 'save' && isset($_POST['api_acc
     xtc_db_query("INSERT IGNORE INTO `api_access` (customers_id) VALUES ('" . $customers_id . "')");
     xtc_db_perform('api_access', $sql_data_array, 'update', "customers_id = '" . $customers_id . "'");
 
+    // otherwise a session could be continued once permissions are granted again
+    if (!in_array(1, $sql_data_array, true)) {
+        $sql_data_array = array(
+            'revoked' => 1,
+            'revoked_at' => time(),
+        );
+        xtc_db_perform('api_refresh_tokens', $sql_data_array, 'update', "customers_id = '" . $customers_id . "' AND revoked = 0");
+    }
+
     xtc_redirect($customers_link);
 }
 

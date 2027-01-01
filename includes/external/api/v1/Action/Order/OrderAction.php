@@ -85,7 +85,7 @@ final class OrderAction extends BaseAction
         $this->checkTableData(TABLE_ORDERS, $order);
         unset($order['orders_id']);
 
-        xtc_db_perform(TABLE_ORDERS, $order, $action, "orders_id = '" . (int)$orderId . "'");
+        $this->writeRow(TABLE_ORDERS, $order, $action, "orders_id = '" . (int)$orderId . "'");
         if ($action == 'insert') {
             $orderId = xtc_db_insert_id();
         }
@@ -168,7 +168,7 @@ final class OrderAction extends BaseAction
 
             // Input validation
             $this->checkTableData(TABLE_ORDERS_PRODUCTS, $order_product);
-            xtc_db_perform(TABLE_ORDERS_PRODUCTS, $order_product, $action, "orders_id = '" . (int)$orderId . "' AND orders_products_id = '" . (int)$orderProductId . "'");
+            $this->writeRow(TABLE_ORDERS_PRODUCTS, $order_product, $action, "orders_id = '" . (int)$orderId . "' AND orders_products_id = '" . (int)$orderProductId . "'");
         }
 
         return $this->GetOrderProducts($orderId);
@@ -250,7 +250,7 @@ final class OrderAction extends BaseAction
 
             // Input validation
             $this->checkTableData(TABLE_ORDERS_PRODUCTS_ATTRIBUTES, $order_product_attributes);
-            xtc_db_perform(TABLE_ORDERS_PRODUCTS_ATTRIBUTES, $order_product_attributes, $action, "orders_id = '" . (int)$orderId . "' AND orders_products_attributes_id = '" . (int)$orderProductsAttributesId . "'");
+            $this->writeRow(TABLE_ORDERS_PRODUCTS_ATTRIBUTES, $order_product_attributes, $action, "orders_id = '" . (int)$orderId . "' AND orders_products_attributes_id = '" . (int)$orderProductsAttributesId . "'");
         }
 
         return $this->GetOrderProducts($orderId);
@@ -332,7 +332,7 @@ final class OrderAction extends BaseAction
 
             // Input validation
             $this->checkTableData(TABLE_ORDERS_PRODUCTS_DOWNLOAD, $order_product_download);
-            xtc_db_perform(TABLE_ORDERS_PRODUCTS_DOWNLOAD, $order_product_download, $action, "orders_id = '" . (int)$orderId . "' AND orders_products_download_id = '" . (int)$orderProductsDownloadId . "'");
+            $this->writeRow(TABLE_ORDERS_PRODUCTS_DOWNLOAD, $order_product_download, $action, "orders_id = '" . (int)$orderId . "' AND orders_products_download_id = '" . (int)$orderProductsDownloadId . "'");
         }
 
         return $this->GetOrderProducts($orderId);
@@ -414,7 +414,7 @@ final class OrderAction extends BaseAction
 
             // Input validation
             $this->checkTableData(TABLE_ORDERS_STATUS_HISTORY, $order_status_history);
-            xtc_db_perform(TABLE_ORDERS_STATUS_HISTORY, $order_status_history, $action, "orders_id = '" . (int)$orderId . "' AND orders_status_history_id = '" . (int)$orderStatusHistoryId . "'");
+            $this->writeRow(TABLE_ORDERS_STATUS_HISTORY, $order_status_history, $action, "orders_id = '" . (int)$orderId . "' AND orders_status_history_id = '" . (int)$orderStatusHistoryId . "'");
         }
 
         return $this->GetOrderStatusHistory($orderId);
@@ -483,7 +483,7 @@ final class OrderAction extends BaseAction
 
             // Input validation
             $this->checkTableData(TABLE_ORDERS_TOTAL, $order_total);
-            xtc_db_perform(TABLE_ORDERS_TOTAL, $order_total, $action, "orders_id = '" . (int)$orderId . "' AND orders_total_id = '" . (int)$orderTotalId . "'");
+            $this->writeRow(TABLE_ORDERS_TOTAL, $order_total, $action, "orders_id = '" . (int)$orderId . "' AND orders_total_id = '" . (int)$orderTotalId . "'");
         }
 
         return $this->GetOrderTotal($orderId);
@@ -565,7 +565,7 @@ final class OrderAction extends BaseAction
 
             // Input validation
             $this->checkTableData(TABLE_ORDERS_TRACKING, $order_tracking);
-            xtc_db_perform(TABLE_ORDERS_TRACKING, $order_tracking, $action, "orders_id = '" . (int)$orderId . "' AND tracking_id = '" . (int)$orderTrackingId . "'");
+            $this->writeRow(TABLE_ORDERS_TRACKING, $order_tracking, $action, "orders_id = '" . (int)$orderId . "' AND tracking_id = '" . (int)$orderTrackingId . "'");
         }
 
         return $this->GetOrderTracking($orderId);

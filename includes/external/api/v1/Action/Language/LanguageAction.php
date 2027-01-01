@@ -87,7 +87,7 @@ final class LanguageAction extends BaseAction
         $this->checkTableData(TABLE_LANGUAGES, $language);
         unset($language['languages_id']);
 
-        xtc_db_perform(TABLE_LANGUAGES, $language, $action, "languages_id = '" . (int)$languageId . "'");
+        $this->writeRow(TABLE_LANGUAGES, $language, $action, "languages_id = '" . (int)$languageId . "'");
         if ($action == 'insert') {
             $languageId = xtc_db_insert_id();
         }

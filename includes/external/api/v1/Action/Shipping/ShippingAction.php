@@ -84,7 +84,7 @@ final class ShippingAction extends BaseAction
         $this->checkTableData(TABLE_CARRIERS, $carrier);
         unset($carrier['carrier_id']);
 
-        xtc_db_perform(TABLE_CARRIERS, $carrier, $action, "carrier_id = '" . (int)$carrierId . "'");
+        $this->writeRow(TABLE_CARRIERS, $carrier, $action, "carrier_id = '" . (int)$carrierId . "'");
         if ($action == 'insert') {
             $carrierId = xtc_db_insert_id();
         }

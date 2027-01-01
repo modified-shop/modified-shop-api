@@ -74,8 +74,8 @@ class api_access
         );
         foreach ($statements as $table => $statement) {
             // older versions of the module did not create all tables
-            if (xtc_db_num_rows(xtc_db_query("SHOW TABLES LIKE '" . $table . "'")) > 0) {
-                xtc_db_query($statement);
+            if (xtc_db_num_rows($this->query("SHOW TABLES LIKE '" . $table . "'")) > 0) {
+                $this->query($statement);
             }
         }
     }
@@ -295,9 +295,19 @@ class api_access
 
         if (!in_array('api_access', $db_table_rows)) {
             $this->query("ALTER TABLE `" . TABLE_ADMIN_ACCESS . "` ADD `api_access` INT(1) NOT NULL DEFAULT 0");
-            $this->query("UPDATE `" . TABLE_ADMIN_ACCESS . "` SET `api_access` = 1 WHERE `customers_id` = 1");
-            $this->query("UPDATE `" . TABLE_ADMIN_ACCESS . "` SET `api_access` = 1 WHERE `customers_id` = " . (int)$_SESSION['customer_id']);
-            $this->query("UPDATE `" . TABLE_ADMIN_ACCESS . "` SET `api_access` = 2 WHERE `customers_id` = 'groups'");
+        }
+
+        // The group is set last. Without it, the permissions of the first installation are
+        // incomplete; with it, they are kept as the shop owner may have changed them since.
+        $group_query = $this->query("SELECT customers_id
+                                         FROM `" . TABLE_ADMIN_ACCESS . "`
+                                        WHERE customers_id = 'groups'
+                                          AND api_access = 2");
+        if (xtc_db_num_rows($group_query) < 1) {
+            $granted = $this->query("UPDATE `" . TABLE_ADMIN_ACCESS . "` SET `api_access` = 1 WHERE `customers_id` IN ('1', '" . (int)$_SESSION['customer_id'] . "')");
+            if ($granted !== false) {
+                $this->query("UPDATE `" . TABLE_ADMIN_ACCESS . "` SET `api_access` = 2 WHERE `customers_id` = 'groups'");
+            }
         }
 
         $this->update();
@@ -317,10 +327,11 @@ class api_access
         $this->query("INSERT INTO " . TABLE_CONFIGURATION . " (configuration_key, configuration_value, configuration_group_id, sort_order, set_function, date_added) VALUES ('MODULE_API_ACCESS_WEBHOOKS_CRON_SECRET', '" . bin2hex(random_bytes(32)) . "',  '6', '1', '', now())");
 
         // comes last, as the shop takes the module as installed from then on
+        if (!$this->failed) {
+            $this->query("INSERT INTO " . TABLE_CONFIGURATION . " (configuration_key, configuration_value, configuration_group_id, sort_order, set_function, date_added) VALUES ('MODULE_API_ACCESS_STATUS', 'true',  '6', '1', 'xtc_cfg_select_option(array(\'true\', \'false\'), ', now())");
+        }
         if ($this->failed) {
             $messageStack->add_session(MODULE_API_ACCESS_INSTALL_ERROR, 'error');
-        } else {
-            xtc_db_query("INSERT INTO " . TABLE_CONFIGURATION . " (configuration_key, configuration_value, configuration_group_id, sort_order, set_function, date_added) VALUES ('MODULE_API_ACCESS_STATUS', 'true',  '6', '1', 'xtc_cfg_select_option(array(\'true\', \'false\'), ', now())");
         }
     }
 
@@ -328,7 +339,7 @@ class api_access
     {
         $this->reset_access();
 
-        xtc_db_query("DELETE FROM " . TABLE_CONFIGURATION . " WHERE configuration_key LIKE 'MODULE_API_ACCESS_%'");
+        $this->query("DELETE FROM " . TABLE_CONFIGURATION . " WHERE configuration_key LIKE 'MODULE_API_ACCESS_%'");
     }
 
     // keys

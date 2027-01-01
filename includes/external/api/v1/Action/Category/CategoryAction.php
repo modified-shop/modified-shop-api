@@ -280,7 +280,7 @@ final class CategoryAction extends BaseAction
 
                 // Input validation
                 $this->checkTableData(TABLE_PRODUCTS_TO_CATEGORIES, $products);
-                xtc_db_perform(TABLE_PRODUCTS_TO_CATEGORIES, $products, $action, "categories_id = '" . (int)$categoryId . "' AND products_id = '" . (int)$this->options['products_id'] . "'");
+                $this->writeRow(TABLE_PRODUCTS_TO_CATEGORIES, $products, $action, "categories_id = '" . (int)$categoryId . "' AND products_id = '" . (int)$this->options['products_id'] . "'");
             }
         }
 
@@ -323,9 +323,8 @@ final class CategoryAction extends BaseAction
                     //image chmod
                     chmod(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/original_images/' . $categories_image_name, 0644);
 
-                    xtc_db_query("UPDATE " . TABLE_CATEGORIES . "
-                                       SET categories_image" . $image_type . " = '" . xtc_db_input($categories_image_name) . "'
-                                     WHERE categories_id = '" . (int)$categoryId . "'");
+                    $sql_data_array = ['categories_image' . $image_type => $categories_image_name];
+                    $this->writeRow(TABLE_CATEGORIES, $sql_data_array, 'update', "categories_id = '" . (int)$categoryId . "'");
 
                     if (is_file(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/' . $categories_image_name)) {
                         unlink(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/' . $categories_image_name);

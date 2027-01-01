@@ -25,8 +25,8 @@ use OpenApi\Attributes as OA;
     description: 'Revoke a refresh token. The access token is short-lived and self-expires, so a '
         . 'logout revokes the refresh token: send it as a request header (refresh_token) or as a '
         . 'form field (refresh_token). Set the optional "all" flag to revoke every refresh token of '
-        . 'the account (log out on all devices); this requires a refresh token that /api/v1/oauth/refresh '
-        . 'would still accept. '
+        . 'the account (log out on all devices); this requires a valid refresh token of an '
+        . 'account that still has API access and the same password. The device_id is not needed. '
         . 'Without the flag the call is idempotent and also succeeds for a token that was not valid '
         . 'anymore.',
     operationId: 'oauthLogout',

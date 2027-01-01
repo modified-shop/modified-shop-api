@@ -237,7 +237,7 @@ final class AttributesAction extends BaseAction
 
             // Input validation
             $this->checkTableData(TABLE_PRODUCTS_OPTIONS_VALUES_TO_PRODUCTS_OPTIONS, $option);
-            xtc_db_perform(TABLE_PRODUCTS_OPTIONS_VALUES_TO_PRODUCTS_OPTIONS, $option);
+            $this->writeRow(TABLE_PRODUCTS_OPTIONS_VALUES_TO_PRODUCTS_OPTIONS, $option, 'insert');
         }
 
         return $this->GetAttributes($optionId, $options);

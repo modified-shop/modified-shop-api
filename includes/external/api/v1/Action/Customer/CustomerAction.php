@@ -448,7 +448,7 @@ final class CustomerAction extends BaseAction
 
             // Input validation
             $this->checkTableData(TABLE_CUSTOMERS_MEMO, $customers_memo);
-            xtc_db_perform(TABLE_CUSTOMERS_MEMO, $customers_memo, $action, "memo_id = '" . (int)$memoId . "'");
+            $this->writeRow(TABLE_CUSTOMERS_MEMO, $customers_memo, $action, "memo_id = '" . (int)$memoId . "'");
         }
 
         return $this->GetCustomerMemos($customerId);

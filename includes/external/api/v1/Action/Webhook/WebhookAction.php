@@ -196,7 +196,7 @@ class WebhookAction extends BaseAction
             'active' => 1,
             'created_at' => time(),
         ];
-        xtc_db_perform('api_subscriptions', $sql_data_array);
+        $this->writeRow('api_subscriptions', $sql_data_array, 'insert');
         $subscriptionId = xtc_db_insert_id();
 
         $row = $this->loadOwnSubscription($customersId, (int)$subscriptionId);
@@ -260,7 +260,7 @@ class WebhookAction extends BaseAction
         }
 
         $sql_data_array['updated_at'] = time();
-        xtc_db_perform(
+        $this->writeRow(
             'api_subscriptions',
             $sql_data_array,
             'update',

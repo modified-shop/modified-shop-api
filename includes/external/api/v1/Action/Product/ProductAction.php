@@ -16,6 +16,7 @@ namespace api\v1\Action\Product;
 
 use api\v1\Action\BaseAction;
 use Exception;
+use InvalidArgumentException;
 
 // include needed functions
 //require_once(DIR_FS_INC.'get_products_status_by_id.inc.php');
@@ -73,6 +74,9 @@ final class ProductAction extends BaseAction
         if (isset($this->options[TABLE_PRODUCTS])) {
             $this->checkLanguageRows(TABLE_PRODUCTS_DESCRIPTION);
             $this->checkNewRow(TABLE_PRODUCTS_TO_CATEGORIES);
+            if (isset($options[TABLE_PRODUCTS_TO_CATEGORIES]) && !isset($options[TABLE_PRODUCTS_TO_CATEGORIES]['categories_id'])) {
+                throw new InvalidArgumentException('Category ID required');
+            }
 
             $this->writeTogether(function () use ($options, &$productId): void {
                 $productId = $this->InsertUpdateProduct(0, $options[TABLE_PRODUCTS])['products_id'];
@@ -273,7 +277,7 @@ final class ProductAction extends BaseAction
             return $this->errormessage(sprintf('Product not found: %s', $productId));
         } else {
             if (!isset($this->options['categories_id'])) {
-                throw new Exception(sprintf('Category ID required'));
+                throw new InvalidArgumentException('Category ID required');
             } else {
                 $categories_query = xtc_db_query("SELECT *
                                                       FROM " . TABLE_PRODUCTS_TO_CATEGORIES . "
@@ -292,7 +296,7 @@ final class ProductAction extends BaseAction
 
                 // Input validation
                 $this->checkTableData(TABLE_PRODUCTS_TO_CATEGORIES, $categories);
-                xtc_db_perform(TABLE_PRODUCTS_TO_CATEGORIES, $categories, $action, "products_id = '" . (int)$productId . "' AND categories_id = '" . (int)$this->options['categories_id'] . "'");
+                $this->writeRow(TABLE_PRODUCTS_TO_CATEGORIES, $categories, $action, "products_id = '" . (int)$productId . "' AND categories_id = '" . (int)$this->options['categories_id'] . "'");
             }
         }
 
@@ -334,9 +338,8 @@ final class ProductAction extends BaseAction
                 //image chmod
                 chmod(DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image_name, 0644);
 
-                xtc_db_query("UPDATE " . TABLE_PRODUCTS . "
-                                   SET products_image = '" . xtc_db_input($products_image_name) . "'
-                                 WHERE products_id = '" . (int)$productId . "'");
+                $sql_data_array = ['products_image' => $products_image_name];
+                $this->writeRow(TABLE_PRODUCTS, $sql_data_array, 'update', "products_id = '" . (int)$productId . "'");
 
                 foreach ($this->images_type_array as $image_type) {
                     $a = new \image_manipulation(DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image_name, constant('PRODUCT_IMAGE_' . strtoupper($image_type) . '_WIDTH'), constant('PRODUCT_IMAGE_' . strtoupper($image_type) . '_HEIGHT'), DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/' . strtolower($image_type) . '_images/' . $products_image_name, IMAGE_QUALITY, '');
@@ -378,6 +381,7 @@ final class ProductAction extends BaseAction
             // include needed classes
             require_once(DIR_FS_CATALOG . DIR_ADMIN . 'includes/classes/' . IMAGE_MANIPULATOR);
 
+            $imageId = null;
             $where = '';
             if (isset($this->options['image_id'])) {
                 $imageId = (int)$this->options['image_id'];
@@ -403,12 +407,13 @@ final class ProductAction extends BaseAction
 
             // Input validation
             $this->checkTableData(TABLE_PRODUCTS_IMAGES, $images);
-            xtc_db_perform(TABLE_PRODUCTS_IMAGES, $images, $action, $where);
+            $this->checkLanguageRows(TABLE_PRODUCTS_IMAGES_DESCRIPTION, $where, $options);
 
-            if (!isset($imageId)) {
-                $imageId = xtc_db_insert_id();
-            }
-            $this->InsertUpdateImagesDescription($productId, $imageId, $options);
+            $this->writeTogether(function () use ($productId, $options, $images, $action, $where, &$imageId): void {
+                $this->writeRow(TABLE_PRODUCTS_IMAGES, $images, $action, $where);
+                $imageId = $imageId ?? (int)xtc_db_insert_id();
+                $this->InsertUpdateImagesDescription($productId, $imageId, $options);
+            });
 
             if ($products_image = xtc_try_upload('image_name', DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/', '777', $this->accepted_image_extensions, $this->accepted_image_mime_types)) {
                 $products_image_name = preg_replace('/[^\d\w\-\_\.]/', '', $products_image->filename);
@@ -418,9 +423,8 @@ final class ProductAction extends BaseAction
                 //image chmod
                 chmod(DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image_name, 0644);
 
-                xtc_db_query("UPDATE " . TABLE_PRODUCTS_IMAGES . "
-                                   SET image_name = '" . xtc_db_input($products_image_name) . "'
-                                 WHERE image_id = '" . (int)$imageId . "'");
+                $sql_data_array = ['image_name' => $products_image_name];
+                $this->writeRow(TABLE_PRODUCTS_IMAGES, $sql_data_array, 'update', "image_id = '" . (int)$imageId . "'");
 
                 foreach ($this->images_type_array as $image_type) {
                     $a = new \image_manipulation(DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image_name, constant('PRODUCT_IMAGE_' . strtoupper($image_type) . '_WIDTH'), constant('PRODUCT_IMAGE_' . strtoupper($image_type) . '_HEIGHT'), DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/' . strtolower($image_type) . '_images/' . $products_image_name, IMAGE_QUALITY, '');
@@ -546,7 +550,7 @@ final class ProductAction extends BaseAction
 
                 // Input validation
                 $this->checkTableData(TABLE_PRODUCTS_XSELL, $xsell);
-                xtc_db_perform(TABLE_PRODUCTS_XSELL, $xsell, $action, "products_id = '" . (int)$productId . "' AND xsell_id = '" . (int)$this->options['xsell_id'] . "'");
+                $this->writeRow(TABLE_PRODUCTS_XSELL, $xsell, $action, "products_id = '" . (int)$productId . "' AND xsell_id = '" . (int)$this->options['xsell_id'] . "'");
             }
         }
 
@@ -627,7 +631,7 @@ final class ProductAction extends BaseAction
 
                 // Input validation
                 $this->checkTableData(TABLE_PRODUCTS_ATTRIBUTES, $attributes);
-                xtc_db_perform(TABLE_PRODUCTS_ATTRIBUTES, $attributes, $action, "products_id = '" . (int)$productId . "' " . $where);
+                $this->writeRow(TABLE_PRODUCTS_ATTRIBUTES, $attributes, $action, "products_id = '" . (int)$productId . "' " . $where);
             }
         }
 
@@ -701,7 +705,7 @@ final class ProductAction extends BaseAction
 
                 // Input validation
                 $this->checkTableData(TABLE_PRODUCTS_TAGS, $tags);
-                xtc_db_perform(TABLE_PRODUCTS_TAGS, $tags, $action, "products_id = '" . (int)$productId . "' " . $where);
+                $this->writeRow(TABLE_PRODUCTS_TAGS, $tags, $action, "products_id = '" . (int)$productId . "' " . $where);
             }
         }
 
@@ -778,14 +782,20 @@ final class ProductAction extends BaseAction
                 $operations[$operationIndex]['language_code'] = $languages['code'];
             }
 
+            $this->writeTogether(function () use (&$operations): void {
+                foreach ($operations as $index => $operation) {
+                    $this->writeRow(
+                        $operation['table'],
+                        $operation['data'],
+                        $operation['action'],
+                        $operation['where']
+                    );
+                    $operations[$index]['content_id'] = $operation['content_id'] ?? xtc_db_insert_id();
+                }
+            });
+
             foreach ($operations as $operation) {
-                xtc_db_perform(
-                    $operation['table'],
-                    $operation['data'],
-                    $operation['action'],
-                    $operation['where']
-                );
-                $contentId = $operation['content_id'] ?? xtc_db_insert_id();
+                $contentId = $operation['content_id'];
                 $languageCode = $operation['language_code'];
 
                 if ($content_file = xtc_try_upload(array($languageCode => 'content_file'), DIR_FS_CATALOG . 'media/products/', '777', array_merge($this->accepted_image_extensions, $this->accepted_file_extensions, $this->accepted_extfile_extensions, $this->accepted_audio_extensions, $this->accepted_movie_extensions, $this->accepted_compressed_extensions), array_merge($this->accepted_image_mime_types, $this->accepted_file_mime_types, $this->accepted_extfile_mime_types, $this->accepted_audio_mime_types, $this->accepted_movie_mime_types, $this->accepted_compressed_mime_types))) {
@@ -797,9 +807,8 @@ final class ProductAction extends BaseAction
                     //content chmod
                     chmod(DIR_FS_CATALOG . 'media/products/' . $content_file_name, 0644);
 
-                    xtc_db_query("UPDATE " . TABLE_PRODUCTS_CONTENT . "
-                                       SET content_file = '" . xtc_db_input($content_file_name) . "'
-                                     WHERE content_id = '" . (int)$contentId . "'");
+                    $sql_data_array = ['content_file' => $content_file_name];
+                    $this->writeRow(TABLE_PRODUCTS_CONTENT, $sql_data_array, 'update', "content_id = '" . (int)$contentId . "'");
                 }
             }
         }
@@ -858,7 +867,7 @@ final class ProductAction extends BaseAction
 
             // Input validation
             $this->checkTableData(TABLE_SPECIALS, $specials);
-            xtc_db_perform(TABLE_SPECIALS, $specials, $action, "products_id = '" . (int)$productId . "' " . $where);
+            $this->writeRow(TABLE_SPECIALS, $specials, $action, "products_id = '" . (int)$productId . "' " . $where);
         }
 
         return $this->GetProductSpecials($productId);
@@ -918,7 +927,7 @@ final class ProductAction extends BaseAction
 
                 // Input validation
                 $this->checkTableData(TABLE_PERSONAL_OFFERS_BY . $statusId, $personal_offer);
-                xtc_db_perform(TABLE_PERSONAL_OFFERS_BY . $statusId, $personal_offer, $action, "products_id = '" . (int)$productId . "' " . $where);
+                $this->writeRow(TABLE_PERSONAL_OFFERS_BY . $statusId, $personal_offer, $action, "products_id = '" . (int)$productId . "' " . $where);
             }
         }
 

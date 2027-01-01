@@ -185,14 +185,20 @@ final class ContentAction extends BaseAction
                 $operations[$operationIndex]['language_code'] = $languages['code'];
             }
 
+            $this->writeTogether(function () use (&$operations): void {
+                foreach ($operations as $index => $operation) {
+                    $this->writeRow(
+                        $operation['table'],
+                        $operation['data'],
+                        $operation['action'],
+                        $operation['where']
+                    );
+                    $operations[$index]['content_id'] = $operation['content_id'] ?? xtc_db_insert_id();
+                }
+            });
+
             foreach ($operations as $operation) {
-                xtc_db_perform(
-                    $operation['table'],
-                    $operation['data'],
-                    $operation['action'],
-                    $operation['where']
-                );
-                $contentId = $operation['content_id'] ?? xtc_db_insert_id();
+                $contentId = $operation['content_id'];
                 $languageCode = $operation['language_code'];
 
                 if ($content_file = xtc_try_upload(array($languageCode => 'content_file'), DIR_FS_CATALOG . 'media/content/', '777', array_merge($this->accepted_image_extensions, $this->accepted_file_extensions, $this->accepted_extfile_extensions, $this->accepted_audio_extensions, $this->accepted_movie_extensions, $this->accepted_compressed_extensions), array_merge($this->accepted_image_mime_types, $this->accepted_file_mime_types, $this->accepted_extfile_mime_types, $this->accepted_audio_mime_types, $this->accepted_movie_mime_types, $this->accepted_compressed_mime_types))) {
@@ -204,9 +210,8 @@ final class ContentAction extends BaseAction
                     //content chmod
                     chmod(DIR_FS_CATALOG . 'media/content/' . $content_file_name, 0644);
 
-                    xtc_db_query("UPDATE " . TABLE_CONTENT_MANAGER_CONTENT . "
-                                       SET content_file = '" . xtc_db_input($content_file_name) . "'
-                                     WHERE content_id = '" . (int)$contentId . "'");
+                    $sql_data_array = ['content_file' => $content_file_name];
+                    $this->writeRow(TABLE_CONTENT_MANAGER_CONTENT, $sql_data_array, 'update', "content_id = '" . (int)$contentId . "'");
                 }
             }
         }

@@ -89,7 +89,7 @@ final class NewsletterAction extends BaseAction
         $this->checkTableData(TABLE_NEWSLETTER_RECIPIENTS, $newsletter);
         unset($newsletter['mail_id']);
 
-        xtc_db_perform(TABLE_NEWSLETTER_RECIPIENTS, $newsletter, $action, "mail_id = '" . (int)$newsletterId . "'");
+        $this->writeRow(TABLE_NEWSLETTER_RECIPIENTS, $newsletter, $action, "mail_id = '" . (int)$newsletterId . "'");
         if ($action == 'insert') {
             $newsletterId = xtc_db_insert_id();
         }
