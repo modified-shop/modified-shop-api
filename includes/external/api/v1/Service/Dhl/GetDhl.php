@@ -21,7 +21,7 @@ use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use OpenApi\Attributes as OA;
 
-#[OA\Get(
+#[OA\Post(
     path: '/api/v1/dhl/{Id}',
     tags: ['Dhl'],
     summary: 'Create a DHL parcel label for an order',
@@ -109,6 +109,12 @@ use OpenApi\Attributes as OA;
             in: 'query',
             schema: new OA\Schema(type: 'boolean'),
             description: 'DHL Premium International'
+        ),
+        new OA\Parameter(
+            name: 'weight',
+            in: 'query',
+            schema: new OA\Schema(type: 'number'),
+            description: 'Weight of the parcel in kg (defaults to the weight of the order)'
         )
     ],
     responses: [

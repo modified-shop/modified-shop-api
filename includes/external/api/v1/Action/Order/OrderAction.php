@@ -26,6 +26,16 @@ final class OrderAction extends BaseAction
     use OrderDeleteAction;
 
     /**
+     * Parts of the "with" option and the permission each of them requires.
+     */
+    public const WITH_PERMISSIONS = [
+        'products' => 'OrderGetOrderProducts',
+        'history' => 'OrderGetOrderStatusHistory',
+        'total' => 'OrderGetOrderTotal',
+        'tracking' => 'OrderGetOrderTracking',
+    ];
+
+    /**
      * Insert an order by the given options.
      *
      * @param mixed[] $options
@@ -69,17 +79,13 @@ final class OrderAction extends BaseAction
             $order['date_purchased'] = 'now()';
         }
 
-        foreach ($order as $key => $value) {
-            if (isset($this->options[$key])) {
-                $order[$key] = $this->options[$key];
-            }
-        }
+        $order = $this->applyInput($order, $options);
 
         // Input validation
         $this->checkTableData(TABLE_ORDERS, $order);
         unset($order['orders_id']);
 
-        xtc_db_perform(TABLE_ORDERS, $order, $action, "orders_id = '" . (int)$orderId . "'");
+        $this->writeRow(TABLE_ORDERS, $order, $action, "orders_id = '" . (int)$orderId . "'");
         if ($action == 'insert') {
             $orderId = xtc_db_insert_id();
         }
@@ -158,15 +164,11 @@ final class OrderAction extends BaseAction
                 }
             }
 
-            foreach ($order_product as $key => $value) {
-                if (isset($this->options[$key])) {
-                    $order_product[$key] = $this->options[$key];
-                }
-            }
+            $order_product = $this->applyInput($order_product, $options);
 
             // Input validation
             $this->checkTableData(TABLE_ORDERS_PRODUCTS, $order_product);
-            xtc_db_perform(TABLE_ORDERS_PRODUCTS, $order_product, $action, "orders_id = '" . (int)$orderId . "' AND orders_products_id = '" . (int)$orderProductId . "'");
+            $this->writeRow(TABLE_ORDERS_PRODUCTS, $order_product, $action, "orders_id = '" . (int)$orderId . "' AND orders_products_id = '" . (int)$orderProductId . "'");
         }
 
         return $this->GetOrderProducts($orderId);
@@ -244,15 +246,11 @@ final class OrderAction extends BaseAction
                 }
             }
 
-            foreach ($order_product_attributes as $key => $value) {
-                if (isset($this->options[$key])) {
-                    $order_product_attributes[$key] = $this->options[$key];
-                }
-            }
+            $order_product_attributes = $this->applyInput($order_product_attributes, $options);
 
             // Input validation
             $this->checkTableData(TABLE_ORDERS_PRODUCTS_ATTRIBUTES, $order_product_attributes);
-            xtc_db_perform(TABLE_ORDERS_PRODUCTS_ATTRIBUTES, $order_product_attributes, $action, "orders_id = '" . (int)$orderId . "' AND orders_products_attributes_id = '" . (int)$orderProductsAttributesId . "'");
+            $this->writeRow(TABLE_ORDERS_PRODUCTS_ATTRIBUTES, $order_product_attributes, $action, "orders_id = '" . (int)$orderId . "' AND orders_products_attributes_id = '" . (int)$orderProductsAttributesId . "'");
         }
 
         return $this->GetOrderProducts($orderId);
@@ -330,15 +328,11 @@ final class OrderAction extends BaseAction
                 }
             }
 
-            foreach ($order_product_download as $key => $value) {
-                if (isset($this->options[$key])) {
-                    $order_product_download[$key] = $this->options[$key];
-                }
-            }
+            $order_product_download = $this->applyInput($order_product_download, $options);
 
             // Input validation
             $this->checkTableData(TABLE_ORDERS_PRODUCTS_DOWNLOAD, $order_product_download);
-            xtc_db_perform(TABLE_ORDERS_PRODUCTS_DOWNLOAD, $order_product_download, $action, "orders_id = '" . (int)$orderId . "' AND orders_products_download_id = '" . (int)$orderProductsDownloadId . "'");
+            $this->writeRow(TABLE_ORDERS_PRODUCTS_DOWNLOAD, $order_product_download, $action, "orders_id = '" . (int)$orderId . "' AND orders_products_download_id = '" . (int)$orderProductsDownloadId . "'");
         }
 
         return $this->GetOrderProducts($orderId);
@@ -416,15 +410,11 @@ final class OrderAction extends BaseAction
                 }
             }
 
-            foreach ($order_status_history as $key => $value) {
-                if (isset($this->options[$key])) {
-                    $order_status_history[$key] = $this->options[$key];
-                }
-            }
+            $order_status_history = $this->applyInput($order_status_history, $options);
 
             // Input validation
             $this->checkTableData(TABLE_ORDERS_STATUS_HISTORY, $order_status_history);
-            xtc_db_perform(TABLE_ORDERS_STATUS_HISTORY, $order_status_history, $action, "orders_id = '" . (int)$orderId . "' AND orders_status_history_id = '" . (int)$orderStatusHistoryId . "'");
+            $this->writeRow(TABLE_ORDERS_STATUS_HISTORY, $order_status_history, $action, "orders_id = '" . (int)$orderId . "' AND orders_status_history_id = '" . (int)$orderStatusHistoryId . "'");
         }
 
         return $this->GetOrderStatusHistory($orderId);
@@ -489,15 +479,11 @@ final class OrderAction extends BaseAction
                 $order_total['orders_id'] = (int)$orderId;
             }
 
-            foreach ($order_total as $key => $value) {
-                if (isset($this->options[$key])) {
-                    $order_total[$key] = $this->options[$key];
-                }
-            }
+            $order_total = $this->applyInput($order_total, $options);
 
             // Input validation
             $this->checkTableData(TABLE_ORDERS_TOTAL, $order_total);
-            xtc_db_perform(TABLE_ORDERS_TOTAL, $order_total, $action, "orders_id = '" . (int)$orderId . "' AND orders_total_id = '" . (int)$orderTotalId . "'");
+            $this->writeRow(TABLE_ORDERS_TOTAL, $order_total, $action, "orders_id = '" . (int)$orderId . "' AND orders_total_id = '" . (int)$orderTotalId . "'");
         }
 
         return $this->GetOrderTotal($orderId);
@@ -575,15 +561,11 @@ final class OrderAction extends BaseAction
                 }
             }
 
-            foreach ($order_tracking as $key => $value) {
-                if (isset($this->options[$key])) {
-                    $order_tracking[$key] = $this->options[$key];
-                }
-            }
+            $order_tracking = $this->applyInput($order_tracking, $options);
 
             // Input validation
             $this->checkTableData(TABLE_ORDERS_TRACKING, $order_tracking);
-            xtc_db_perform(TABLE_ORDERS_TRACKING, $order_tracking, $action, "orders_id = '" . (int)$orderId . "' AND tracking_id = '" . (int)$orderTrackingId . "'");
+            $this->writeRow(TABLE_ORDERS_TRACKING, $order_tracking, $action, "orders_id = '" . (int)$orderId . "' AND tracking_id = '" . (int)$orderTrackingId . "'");
         }
 
         return $this->GetOrderTracking($orderId);
@@ -662,11 +644,7 @@ final class OrderAction extends BaseAction
                 $order_status['language_id'] = (int)$languages['languages_id'];
             }
 
-            foreach ($order_status as $key => $value) {
-                if (isset($this->options[$languages['code']][$key])) {
-                    $order_status[$key] = $this->options[$languages['code']][$key];
-                }
-            }
+            $order_status = $this->applyInput($order_status, $this->options[$languages['code']]);
 
             $this->prepareTableOperation(
                 $operations,

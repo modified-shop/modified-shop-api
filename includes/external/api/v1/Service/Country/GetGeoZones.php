@@ -107,6 +107,7 @@ final class GetGeoZones extends BaseService
         array $args
     ): ResponseInterface {
         $this->CheckAccess($request, $response);
+        $this->countryAction->allowWith($this->readableParts(CountryAction::WITH_PERMISSIONS));
 
         $params = $request->getQueryParams();
         $params['path'] = $request->getUri()->getPath();

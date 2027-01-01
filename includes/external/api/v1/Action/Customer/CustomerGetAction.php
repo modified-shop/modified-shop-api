@@ -50,29 +50,26 @@ trait CustomerGetAction
                 'customers' => $this->GetCustomer($customerId),
             ];
 
-            if (isset($this->options['with'])) {
-                $with = explode(',', $this->options['with']);
-                if (in_array('info', $with) !== false) {
-                    $result['customers_info'] = $this->GetCustomerInfo($customerId);
-                }
-                if (in_array('ip', $with) !== false) {
-                    $result['customers_ip'] = $this->GetCustomerIp($customerId);
-                }
-                if (in_array('memo', $with) !== false) {
-                    $result['customers_memo'] = $this->GetCustomerMemos($customerId);
-                }
-                if (in_array('history', $with) !== false) {
-                    $result['customers_status_history'] = $this->GetCustomerStatusHistory($customerId);
-                }
-                if (in_array('address', $with) !== false) {
-                    $result['address_book'] = $this->GetCustomerAddressBooks($customerId);
-                }
-                if (in_array('basket', $with) !== false) {
-                    $result['customers_basket'] = $this->GetCustomerBasket($customerId);
-                }
-                if (in_array('wishlist', $with) !== false) {
-                    $result['customers_wishlist'] = $this->GetCustomerWishlist($customerId);
-                }
+            if ($this->includes('info')) {
+                $result['customers_info'] = $this->GetCustomerInfo($customerId);
+            }
+            if ($this->includes('ip')) {
+                $result['customers_ip'] = $this->GetCustomerIp($customerId);
+            }
+            if ($this->includes('memo')) {
+                $result['customers_memo'] = $this->GetCustomerMemos($customerId);
+            }
+            if ($this->includes('history')) {
+                $result['customers_status_history'] = $this->GetCustomerStatusHistory($customerId);
+            }
+            if ($this->includes('address')) {
+                $result['address_book'] = $this->GetCustomerAddressBooks($customerId);
+            }
+            if ($this->includes('basket')) {
+                $result['customers_basket'] = $this->GetCustomerBasket($customerId);
+            }
+            if ($this->includes('wishlist')) {
+                $result['customers_wishlist'] = $this->GetCustomerWishlist($customerId);
             }
 
             return $result;
@@ -192,11 +189,10 @@ trait CustomerGetAction
         if (xtc_db_num_rows($customer_query) < 1 && $this->throw_exception === true) {
             return $this->errormessage(sprintf('Customer not found: %s', $customerId));
         } else {
-            $customer = xtc_db_fetch_array($customer_query);
-
-            // remove password
-            unset($customer['customers_password']);
-            unset($customer['customers_password_time']);
+            $customer = array_intersect_key(
+                (array)xtc_db_fetch_array($customer_query),
+                array_flip(self::CUSTOMER_FIELDS)
+            );
         }
 
         $result = $this->encode_request($customer);
@@ -658,6 +654,10 @@ trait CustomerGetAction
                                          ORDER BY time_last_click DESC
                                             LIMIT " . (($this->options['page'] - 1) * $this->options['limit']) . ", " . $this->options['limit']);
         while ($customers = xtc_db_fetch_array($customers_query)) {
+            // Older shop versions store the plain session ID here.
+            unset($customers['session_id']);
+            $customers['last_page_url'] = $this->removeCredentials((string)$customers['last_page_url']);
+            $customers['http_referer'] = $this->removeCredentials((string)$customers['http_referer']);
             $data[] = $this->encode_request($customers);
         }
 
@@ -678,5 +678,32 @@ trait CustomerGetAction
         }
 
         return $result;
+    }
+
+    /**
+     * Remove session IDs and one-time keys from the query string of a URL.
+     *
+     * @param string $url The URL, possibly truncated or with "&amp;" separators
+     *
+     * @return string The URL without these parameters
+     */
+    private function removeCredentials(string $url): string
+    {
+        $length = strcspn($url, '?&');
+
+        $kept = [];
+        foreach ((array)preg_split('/&(?:amp;)*|;/', substr($url, $length + 1)) as $parameter) {
+            $name = strtolower(trim(urldecode((string)strtok((string)$parameter, '='))));
+            $name = (string)preg_replace('/^(amp;)+|\[.*$/', '', $name);
+            if (
+                $name !== ''
+                && $name !== strtolower(session_name())
+                && preg_match('/(sid|code|gv_no|hash|key|pass|password|sec|secret|signature|token)$/', $name) !== 1
+            ) {
+                $kept[] = $parameter;
+            }
+        }
+
+        return substr($url, 0, $length) . ($kept !== [] ? $url[$length] . implode('&', $kept) : '');
     }
 }

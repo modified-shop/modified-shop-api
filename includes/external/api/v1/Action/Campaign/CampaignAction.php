@@ -68,11 +68,7 @@ final class CampaignAction extends BaseAction
             $campaign['date_added'] = 'now()';
         }
 
-        foreach ($campaign as $key => $value) {
-            if (isset($this->options[$key])) {
-                $campaign[$key] = $this->options[$key];
-            }
-        }
+        $campaign = $this->applyInput($campaign, $options);
 
         if ($action == 'insert') {
             $check_query = xtc_db_query("SELECT *
@@ -87,7 +83,7 @@ final class CampaignAction extends BaseAction
         $this->checkTableData(TABLE_CAMPAIGNS, $campaign);
         unset($campaign['campaigns_id']);
 
-        xtc_db_perform(TABLE_CAMPAIGNS, $campaign, $action, "campaigns_id = '" . (int)$campaignId . "'");
+        $this->writeRow(TABLE_CAMPAIGNS, $campaign, $action, "campaigns_id = '" . (int)$campaignId . "'");
         if ($action == 'insert') {
             $campaignId = xtc_db_insert_id();
         }

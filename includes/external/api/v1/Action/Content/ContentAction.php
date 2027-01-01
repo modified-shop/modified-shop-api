@@ -15,6 +15,7 @@
 namespace api\v1\Action\Content;
 
 use api\v1\Action\BaseAction;
+use api\v1\Utility\FileUpload;
 use Exception;
 
 /**
@@ -24,6 +25,13 @@ final class ContentAction extends BaseAction
 {
     use ContentGetAction;
     use ContentDeleteAction;
+
+    /**
+     * Parts of the "with" option and the permission each of them requires.
+     */
+    public const WITH_PERMISSIONS = [
+        'content' => 'ContentGetContentContent',
+    ];
 
     /**
      * Insert an content by the given options.
@@ -79,11 +87,7 @@ final class ContentAction extends BaseAction
             if (xtc_db_num_rows($content_query) > 0) {
                 $content = xtc_db_fetch_array($content_query);
 
-                foreach ($content as $key => $value) {
-                    if (isset($this->options[$languages['code']][$key])) {
-                        $content[$key] = $this->options[$languages['code']][$key];
-                    }
-                }
+                $content = $this->applyInput($content, $this->options[$languages['code']]);
 
                 $this->prepareTableOperation(
                     $operations,
@@ -97,11 +101,7 @@ final class ContentAction extends BaseAction
                 $content['content_group'] = (int)$contentGroupId;
                 $content['languages_id'] = (int)$languages['languages_id'];
 
-                foreach ($content as $key => $value) {
-                    if (isset($this->options[$languages['code']][$key])) {
-                        $content[$key] = $this->options[$languages['code']][$key];
-                    }
-                }
+                $content = $this->applyInput($content, $this->options[$languages['code']]);
 
                 $this->prepareTableOperation(
                     $operations,
@@ -146,12 +146,35 @@ final class ContentAction extends BaseAction
             $languages_query = xtc_db_query("SELECT *
                                                  FROM " . TABLE_LANGUAGES);
             while ($languages = xtc_db_fetch_array($languages_query)) {
+                $upload = FileUpload::accept(
+                    'content_file',
+                    array_merge(
+                        $this->accepted_image_extensions,
+                        $this->accepted_file_extensions,
+                        $this->accepted_extfile_extensions,
+                        $this->accepted_audio_extensions,
+                        $this->accepted_movie_extensions,
+                        $this->accepted_compressed_extensions
+                    ),
+                    array_merge(
+                        $this->accepted_image_mime_types,
+                        $this->accepted_file_mime_types,
+                        $this->accepted_extfile_mime_types,
+                        $this->accepted_audio_mime_types,
+                        $this->accepted_movie_mime_types,
+                        $this->accepted_compressed_mime_types
+                    ),
+                    $languages['code']
+                );
+
                 if (!$this->hasLanguageOptions($languages['code'])) {
+                    if ($upload !== null) {
+                        return $this->errormessage(sprintf('%s: content_file needs another column', $languages['code']), 400);
+                    }
                     continue;
                 }
 
                 $where = '';
-                $contentId = null;
                 if (isset($this->options[$languages['code']]['content_id'])) {
                     $contentId = (int)$this->options[$languages['code']]['content_id'];
                     $where = "AND content_id = '" . (int)$contentId . "'";
@@ -172,11 +195,7 @@ final class ContentAction extends BaseAction
                     $content['languages_id'] = (int)$languages['languages_id'];
                 }
 
-                foreach ($content as $key => $value) {
-                    if (isset($this->options[$languages['code']][$key])) {
-                        $content[$key] = $this->options[$languages['code']][$key];
-                    }
-                }
+                $content = $this->applyInput($content, $this->options[$languages['code']]);
 
                 $this->prepareTableOperation(
                     $operations,
@@ -185,35 +204,21 @@ final class ContentAction extends BaseAction
                     $action,
                     "content_manager_id = '" . (int)$contentGroupId . "' " . $where
                 );
-                $operationIndex = array_key_last($operations);
-                $operations[$operationIndex]['content_id'] = $contentId;
-                $operations[$operationIndex]['language_code'] = $languages['code'];
+                $operations[array_key_last($operations)]['upload'] = $upload;
             }
 
-            foreach ($operations as $operation) {
-                xtc_db_perform(
-                    $operation['table'],
-                    $operation['data'],
-                    $operation['action'],
-                    $operation['where']
-                );
-                $contentId = $operation['content_id'] ?? xtc_db_insert_id();
-                $languageCode = $operation['language_code'];
-
-                if ($content_file = xtc_try_upload(array($languageCode => 'content_file'), DIR_FS_CATALOG . 'media/content/', '777', array_merge($this->accepted_image_extensions, $this->accepted_file_extensions, $this->accepted_extfile_extensions, $this->accepted_audio_extensions, $this->accepted_movie_extensions, $this->accepted_compressed_extensions), array_merge($this->accepted_image_mime_types, $this->accepted_file_mime_types, $this->accepted_extfile_mime_types, $this->accepted_audio_mime_types, $this->accepted_movie_mime_types, $this->accepted_compressed_mime_types))) {
-                    $content_file_name = preg_replace('/[^\d\w\-\_\.]/', '', $content_file->filename);
-
-                    rename(DIR_FS_CATALOG . 'media/content/' . $content_file->filename, DIR_FS_CATALOG . 'media/content/' . $content_file_name);
-                    copy(DIR_FS_CATALOG . 'media/content/' . $content_file_name, DIR_FS_CATALOG . 'media/content/backup/' . $content_file_name);
-
-                    //content chmod
-                    chmod(DIR_FS_CATALOG . 'media/content/' . $content_file_name, 0644);
-
-                    xtc_db_query("UPDATE " . TABLE_CONTENT_MANAGER_CONTENT . "
-                                       SET content_file = '" . xtc_db_input($content_file_name) . "'
-                                     WHERE content_id = '" . (int)$contentId . "'");
+            $this->writeTogether(function () use ($operations): void {
+                foreach ($operations as $index => $operation) {
+                    if ($operation['upload'] !== null) {
+                        $operations[$index]['data']['content_file'] = $this->storeFile(
+                            $operation['upload'],
+                            DIR_FS_CATALOG . 'media/content/',
+                            DIR_FS_CATALOG . 'media/content/backup/'
+                        );
+                    }
                 }
-            }
+                $this->executeTableOperations($operations);
+            });
         }
 
         return $this->GetContentContent($contentGroupId);

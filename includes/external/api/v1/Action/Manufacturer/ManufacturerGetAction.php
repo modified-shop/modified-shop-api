@@ -51,11 +51,8 @@ trait ManufacturerGetAction
                 'manufacturers_description' => $this->GetManufacturerDescription($manufacturerId),
             ];
 
-            if (isset($this->options['with'])) {
-                $with = explode(',', $this->options['with']);
-                if (in_array('products', $with) !== false) {
-                    $result['products'] = $this->GetManufacturerProducts($manufacturerId);
-                }
+            if ($this->includes('products')) {
+                $result['products'] = $this->GetManufacturerProducts($manufacturerId);
             }
 
             return $result;

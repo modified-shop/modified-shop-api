@@ -15,6 +15,7 @@
 namespace api\v1\Auth;
 
 use Firebase\JWT\JWT;
+use Psr\Http\Message\ResponseInterface;
 use Tuupola\Base62;
 
 /**
@@ -86,17 +87,25 @@ final class TokenIssuer
     }
 
     /**
-     * Issue an access token + refresh token pair for the given subject.
+     * Issue an access token + refresh token pair for the given account.
      *
      * @param string $sub The subject (customer email address) placed in the JWT
-     * @param int $customersId The owning customer id (0 disables refresh issuance)
+     * @param int $customersId The account the tokens are bound to
+     * @param string $passwordMark The passwordMark() of the current password,
+     *                             becomes a part of the refresh token
      * @param string $deviceId Opaque client-supplied device identifier to bind
      *                         the refresh token to (empty leaves it unbound)
      *
+     * @throws \RuntimeException When there is no account or the token cannot be stored
+     *
      * @return array<string,mixed> The OAuth token response payload
      */
-    public function issue(string $sub, int $customersId, string $deviceId = ''): array
+    public function issue(string $sub, int $customersId, string $passwordMark, string $deviceId = ''): array
     {
+        if ($customersId < 1) {
+            throw new \RuntimeException('Tokens can only be issued for an account');
+        }
+
         $secret = self::secret();
         $now = time();
         $exp = $now + $this->accessTtl;
@@ -106,6 +115,7 @@ final class TokenIssuer
             'exp' => $exp,
             'jti' => (new Base62())->encode(random_bytes(16)),
             'sub' => $sub,
+            'customers_id' => $customersId,
         ];
 
         $data = [
@@ -114,24 +124,62 @@ final class TokenIssuer
             'expires' => $exp,
         ];
 
-        /* Only issue a refresh token when we know the owning customer, so it can */
-        /* be tied to an account and revoked later. */
-        if ($customersId > 0) {
-            $refresh = (new Base62())->encode(random_bytes(32));
-            $refreshExp = $now + $this->refreshTtl;
-            $this->refreshTokens->store($customersId, $refresh, $refreshExp, $now, $deviceId);
+        $refresh = (new Base62())->encode(random_bytes(32)) . '.' . $passwordMark;
+        $refreshExp = $now + $this->refreshTtl;
+        $this->refreshTokens->store($customersId, $refresh, $refreshExp, $now, $deviceId);
 
-            $data['refresh_token'] = $refresh;
-            $data['refresh_expires'] = $refreshExp;
+        $data['refresh_token'] = $refresh;
+        $data['refresh_expires'] = $refreshExp;
 
-            /* Opportunistic, amortized cleanup of expired rows (no cron needed): */
-            /* only runs on a fraction of issuances to keep the table bounded. */
-            if (random_int(1, self::PURGE_ODDS) === 1) {
-                $this->refreshTokens->purgeExpired();
-            }
+        /* Opportunistic, amortized cleanup of expired rows (no cron needed): */
+        /* only runs on a fraction of issuances to keep the table bounded. */
+        if (random_int(1, self::PURGE_ODDS) === 1) {
+            $this->refreshTokens->purgeExpired();
         }
 
         return $data;
+    }
+
+    /**
+     * Identifies a stored password without revealing anything about it.
+     *
+     * A refresh token carries the mark, because older shop versions do not
+     * record the time of every password change.
+     *
+     * @param string $passwordHash The password hash of the account
+     *
+     * @return string The mark
+     */
+    public static function passwordMark(string $passwordHash): string
+    {
+        return substr(hash_hmac('sha256', $passwordHash, self::secret()), 0, 32);
+    }
+
+    /**
+     * The account an access token was issued for.
+     *
+     * @param mixed $token The decoded token (request attribute "token")
+     *
+     * @return int The customers_id, or 0 for a token without an account
+     */
+    public static function customersId($token): int
+    {
+        return is_array($token) ? (int)($token['customers_id'] ?? 0) : 0;
+    }
+
+    /**
+     * Add the headers RFC 6749 (5.1) requires on every response with a token.
+     *
+     * @param ResponseInterface $response The response
+     *
+     * @return ResponseInterface The response
+     */
+    public static function withTokenHeaders(ResponseInterface $response): ResponseInterface
+    {
+        return $response
+            ->withHeader('Content-Type', 'application/json')
+            ->withHeader('Cache-Control', 'no-store')
+            ->withHeader('Pragma', 'no-cache');
     }
 
     /**

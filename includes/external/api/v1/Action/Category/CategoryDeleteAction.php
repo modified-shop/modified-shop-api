@@ -168,12 +168,9 @@ trait CategoryDeleteAction
                                        SET categories_image" . $image_type . " = ''
                                      WHERE categories_id = '" . (int)$categoryId . "'");
 
-                    if (is_file(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/' . $category_image['categories_image' . $image_type])) {
-                        unlink(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/' . $category_image['categories_image' . $image_type]);
-                    }
-                    if (is_file(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/original_images/' . $category_image['categories_image' . $image_type])) {
-                        unlink(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/original_images/' . $category_image['categories_image' . $image_type]);
-                    }
+                    $image_name = (string)$category_image['categories_image' . $image_type];
+                    $this->deleteFile(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/', $image_name);
+                    $this->deleteFile(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/original_images/', $image_name);
                 }
             }
         }

@@ -50,7 +50,8 @@ use OpenApi\Attributes as OA;
             schema: new OA\Schema(
                 type: 'string'
             ),
-            description: 'included results (comma separated list). Possible values: configuration'
+            description: 'included results (comma separated list). Possible values: configuration. '
+                . 'Each requires the permission of its own endpoint and is left out without it.'
         )
     ],
     responses: [
@@ -107,6 +108,7 @@ final class GetConfigurationGroups extends BaseService
         array $args
     ): ResponseInterface {
         $this->CheckAccess($request, $response);
+        $this->configurationAction->allowWith($this->readableParts(ConfigurationAction::WITH_PERMISSIONS));
 
         $params = $request->getQueryParams();
         $params['path'] = $request->getUri()->getPath();

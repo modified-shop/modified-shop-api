@@ -43,7 +43,8 @@ use OpenApi\Attributes as OA;
             schema: new OA\Schema(
                 type: 'string'
             ),
-            description: 'included results (comma separated list). Possible values: history'
+            description: 'included results (comma separated list). Possible values: history. '
+                . 'Each requires the permission of its own endpoint and is left out without it.'
         )
     ],
     responses: [
@@ -100,6 +101,7 @@ final class GetSingleNewsletterRecipients extends BaseService
         array $args
     ): ResponseInterface {
         $this->CheckAccess($request, $response);
+        $this->newsletterAction->allowWith($this->readableParts(NewsletterAction::WITH_PERMISSIONS));
 
         $newsletterId = (int)$args['id'];
 

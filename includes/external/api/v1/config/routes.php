@@ -12,9 +12,12 @@
  * https://www.gnu.org/licenses/gpl-2.0.html
  */
 
+use Psr\Http\Message\ServerRequestInterface;
+use Psr\Http\Server\RequestHandlerInterface;
 use Slim\App;
 use Slim\Routing\RouteCollectorProxy;
 use Tuupola\Middleware\JwtAuthentication;
+use api\v1\Middleware\ModuleStatusMiddleware;
 
 return function (App $app) {
     $settings = $app->getContainer()->get('settings');
@@ -92,5 +95,12 @@ return function (App $app) {
             // webhooks
             include __DIR__ . '/webhooks.php';
         }
-    )->add(JwtAuthentication::class);
+    )
+        ->add(JwtAuthentication::class)
+        // Browsers send cookies along with foreign links, so only the
+        // Authorization header may carry the token.
+        ->add(function (ServerRequestInterface $request, RequestHandlerInterface $handler) {
+            return $handler->handle($request->withCookieParams([]));
+        })
+        ->add(ModuleStatusMiddleware::class);
 };

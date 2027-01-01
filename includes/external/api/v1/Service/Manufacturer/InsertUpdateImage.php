@@ -61,57 +61,8 @@ use OpenApi\Attributes as OA;
             description: 'manufacturers data',
         ),
         new OA\Response(
-            response: 403,
-            description: 'manufacturer not found'
-        ),
-        new OA\Response(
-            response: 500,
-            description: 'manufacturer Id required'
-        )
-    ],
-    security: [
-        ['modified_auth' => []]
-    ]
-)]
-
-#[OA\Put(
-    path: '/api/v1/manufacturers/{Id}/image',
-    tags: ['Manufacturer'],
-    summary: 'Update manufacturers image',
-    description: 'Update manufacturers image by given Id',
-    operationId: 'UpdateManufacturersImage',
-    parameters: [
-        new OA\Parameter(
-            name: 'Id',
-            in: 'path',
-            required: true,
-            schema: new OA\Schema(
-                type: 'integer',
-            ),
-            description: 'manufacturer Id'
-        )
-    ],
-    requestBody: new OA\RequestBody(
-        required: false,
-        content: new OA\MediaType(
-            mediaType: 'multipart/form-data',
-            schema: new OA\Schema(
-                type: 'object',
-                properties: [
-                    new OA\Property(
-                        property: 'manufacturers_image',
-                        type: 'string',
-                        format: 'binary',
-                        description: 'Manufacturer image file'
-                    )
-                ]
-            )
-        )
-    ),
-    responses: [
-        new OA\Response(
-            response: 201,
-            description: 'manufacturers data',
+            response: 400,
+            description: 'file not allowed or too large'
         ),
         new OA\Response(
             response: 403,

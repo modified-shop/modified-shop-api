@@ -43,7 +43,8 @@ use OpenApi\Attributes as OA;
             schema: new OA\Schema(
                 type: 'string'
             ),
-            description: 'included results (comma separated list). Possible values: zones'
+            description: 'included results (comma separated list). Possible values: zones. '
+                . 'Each requires the permission of its own endpoint and is left out without it.'
         )
     ],
     responses: [
@@ -104,6 +105,7 @@ final class GetSingleCountry extends BaseService
         array $args
     ): ResponseInterface {
         $this->CheckAccess($request, $response);
+        $this->countryAction->allowWith($this->readableParts(CountryAction::WITH_PERMISSIONS));
 
         $countryId = (int)$args['id'];
         $params = $request->getQueryParams();

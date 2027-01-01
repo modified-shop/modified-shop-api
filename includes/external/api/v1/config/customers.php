@@ -40,6 +40,7 @@ $app->post('/customers/{id:[1-9][0-9]*}/address_book/{aid:[1-9][0-9]*}', \api\v1
 $app->put('/customers', \api\v1\Service\Customer\InsertCustomer::class);
 $app->put('/customers/status/{id:[0-9]+}', \api\v1\Service\Customer\InsertUpdateCustomerStatus::class);
 $app->put('/customers/{id:[1-9][0-9]*}', \api\v1\Service\Customer\InsertUpdateCustomer::class);
+$app->put('/customers/{id:[1-9][0-9]*}/password', \api\v1\Service\Customer\UpdateCustomerPassword::class);
 $app->put('/customers/{id:[1-9][0-9]*}/info', \api\v1\Service\Customer\InsertUpdateInfo::class);
 $app->put('/customers/{id:[1-9][0-9]*}/memo/{mid:[1-9][0-9]*}', \api\v1\Service\Customer\InsertUpdateMemo::class);
 $app->put('/customers/{id:[1-9][0-9]*}/address_book/{aid:[1-9][0-9]*}', \api\v1\Service\Customer\InsertUpdateAddressBook::class);

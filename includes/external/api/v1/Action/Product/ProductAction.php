@@ -15,7 +15,9 @@
 namespace api\v1\Action\Product;
 
 use api\v1\Action\BaseAction;
+use api\v1\Utility\FileUpload;
 use Exception;
+use InvalidArgumentException;
 
 // include needed functions
 //require_once(DIR_FS_INC.'get_products_status_by_id.inc.php');
@@ -29,6 +31,21 @@ final class ProductAction extends BaseAction
 {
     use ProductGetAction;
     use ProductDeleteAction;
+
+    /**
+     * Parts of the "with" option and the permission each of them requires.
+     */
+    public const WITH_PERMISSIONS = [
+        'categories' => 'ProductGetProductCategories',
+        'images' => 'ProductGetProductImages',
+        'xsell' => 'ProductGetProductXsell',
+        'attributes' => 'ProductGetProductAttributes',
+        'tags' => 'ProductGetProductTags',
+        'content' => 'ProductGetProductContent',
+        'offer' => 'ProductGetProductPersonalOffer',
+        'specials' => 'ProductGetProductSpecials',
+        'reviews' => 'ProductGetProductReviews',
+    ];
 
     /**
      * @var mixed[]
@@ -56,19 +73,25 @@ final class ProductAction extends BaseAction
         $this->hydrate($options);
 
         if (isset($this->options[TABLE_PRODUCTS])) {
-            $products = $this->InsertUpdateProduct(0, $this->options[TABLE_PRODUCTS]);
-            $productId = $products['products_id'];
+            $this->checkLanguageRows(TABLE_PRODUCTS_DESCRIPTION);
+            $this->checkNewRow(TABLE_PRODUCTS_TO_CATEGORIES);
+            if (isset($options[TABLE_PRODUCTS_TO_CATEGORIES]) && !isset($options[TABLE_PRODUCTS_TO_CATEGORIES]['categories_id'])) {
+                throw new InvalidArgumentException('Category ID required');
+            }
+
+            $this->writeTogether(function () use ($options, &$productId): void {
+                $productId = $this->InsertUpdateProduct(0, $options[TABLE_PRODUCTS])['products_id'];
+                if (isset($options[TABLE_PRODUCTS_DESCRIPTION])) {
+                    $this->InsertUpdateDescription($productId, $options[TABLE_PRODUCTS_DESCRIPTION]);
+                }
+                if (isset($options[TABLE_PRODUCTS_TO_CATEGORIES])) {
+                    $this->InsertUpdateCategories($productId, $options[TABLE_PRODUCTS_TO_CATEGORIES]);
+                }
+            });
         }
 
         if (!isset($productId)) {
             throw new Exception('Product ID required');
-        } else {
-            if (isset($this->options[TABLE_PRODUCTS_DESCRIPTION])) {
-                $products_description = $this->InsertUpdateDescription($productId, $this->options[TABLE_PRODUCTS_DESCRIPTION]);
-            }
-            if (isset($this->options[TABLE_PRODUCTS_TO_CATEGORIES])) {
-                $products_description = $this->InsertUpdateCategories($productId, $this->options[TABLE_PRODUCTS_TO_CATEGORIES]);
-            }
         }
 
         return $this->GetProductDetails($productId);
@@ -97,10 +120,6 @@ final class ProductAction extends BaseAction
                                            WHERE products_id = '" . (int)$productId . "'");
         if (xtc_db_num_rows($products_query) < 1) {
             return $this->errormessage(sprintf('Product not found: %s', $productId));
-        } else {
-            if (isset($this->options[TABLE_PRODUCTS])) {
-                $products = $this->InsertUpdateProduct($productId, $this->options[TABLE_PRODUCTS]);
-            }
         }
 
         $products_query = xtc_db_query("SELECT *
@@ -108,11 +127,18 @@ final class ProductAction extends BaseAction
                                            WHERE products_id = '" . (int)$productId . "'");
         if (xtc_db_num_rows($products_query) < 1) {
             return $this->errormessage(sprintf('Product description not found: %s', $productId));
-        } else {
-            if (isset($this->options[TABLE_PRODUCTS_DESCRIPTION])) {
-                $products_description = $this->InsertUpdateDescription($productId, $this->options[TABLE_PRODUCTS_DESCRIPTION]);
-            }
         }
+
+        $this->checkLanguageRows(TABLE_PRODUCTS_DESCRIPTION, "products_id = '" . (int)$productId . "'");
+
+        $this->writeTogether(function () use ($options, $productId): void {
+            if (isset($options[TABLE_PRODUCTS])) {
+                $this->InsertUpdateProduct($productId, $options[TABLE_PRODUCTS]);
+            }
+            if (isset($options[TABLE_PRODUCTS_DESCRIPTION])) {
+                $this->InsertUpdateDescription($productId, $options[TABLE_PRODUCTS_DESCRIPTION]);
+            }
+        });
 
         return $this->GetProductDetails($productId);
     }
@@ -147,17 +173,13 @@ final class ProductAction extends BaseAction
             $products['products_date_added'] = 'now()';
         }
 
-        foreach ($products as $key => $value) {
-            if (isset($this->options[$key])) {
-                $products[$key] = $this->options[$key];
-            }
-        }
+        $products = $this->applyInput($products, $options);
 
         // Input validation
         $this->checkTableData(TABLE_PRODUCTS, $products);
         unset($products['products_id']);
 
-        xtc_db_perform(TABLE_PRODUCTS, $products, $action, "products_id = '" . (int)$productId . "'");
+        $this->writeRow(TABLE_PRODUCTS, $products, $action, "products_id = '" . (int)$productId . "'");
         if ($action == 'insert') {
             $productId = xtc_db_insert_id();
         }
@@ -213,11 +235,7 @@ final class ProductAction extends BaseAction
                     $products_description['language_id'] = (int)$languages['languages_id'];
                 }
 
-                foreach ($products_description as $key => $value) {
-                    if (isset($this->options[$languages['code']][$key])) {
-                        $products_description[$key] = $this->options[$languages['code']][$key];
-                    }
-                }
+                $products_description = $this->applyInput($products_description, $this->options[$languages['code']]);
 
                 $this->prepareTableOperation(
                     $operations,
@@ -260,7 +278,7 @@ final class ProductAction extends BaseAction
             return $this->errormessage(sprintf('Product not found: %s', $productId));
         } else {
             if (!isset($this->options['categories_id'])) {
-                throw new Exception(sprintf('Category ID required'));
+                throw new InvalidArgumentException('Category ID required');
             } else {
                 $categories_query = xtc_db_query("SELECT *
                                                       FROM " . TABLE_PRODUCTS_TO_CATEGORIES . "
@@ -275,15 +293,11 @@ final class ProductAction extends BaseAction
                     $categories['products_id'] = (int)$productId;
                 }
 
-                foreach ($categories as $key => $value) {
-                    if (isset($this->options[$key])) {
-                        $categories[$key] = $this->options[$key];
-                    }
-                }
+                $categories = $this->applyInput($categories, $options);
 
                 // Input validation
                 $this->checkTableData(TABLE_PRODUCTS_TO_CATEGORIES, $categories);
-                xtc_db_perform(TABLE_PRODUCTS_TO_CATEGORIES, $categories, $action, "products_id = '" . (int)$productId . "' AND categories_id = '" . (int)$this->options['categories_id'] . "'");
+                $this->writeRow(TABLE_PRODUCTS_TO_CATEGORIES, $categories, $action, "products_id = '" . (int)$productId . "' AND categories_id = '" . (int)$this->options['categories_id'] . "'");
             }
         }
 
@@ -312,27 +326,13 @@ final class ProductAction extends BaseAction
         if (xtc_db_num_rows($product_query) < 1) {
             return $this->errormessage(sprintf('Product not found: %s', $productId));
         } else {
-            define('_VALID_XTC', true);
+            $upload = FileUpload::accept('products_image', $this->accepted_image_extensions, $this->accepted_image_mime_types);
 
-            // include needed classes
-            require_once(DIR_FS_CATALOG . DIR_ADMIN . 'includes/classes/' . IMAGE_MANIPULATOR);
-
-            if ($products_image = xtc_try_upload('products_image', DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/', '777', $this->accepted_image_extensions, $this->accepted_image_mime_types)) {
-                $products_image_name = preg_replace('/[^\d\w\-\_\.]/', '', $products_image->filename);
-
-                rename(DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image->filename, DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image_name);
-
-                //image chmod
-                chmod(DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image_name, 0644);
-
-                xtc_db_query("UPDATE " . TABLE_PRODUCTS . "
-                                   SET products_image = '" . xtc_db_input($products_image_name) . "'
-                                 WHERE products_id = '" . (int)$productId . "'");
-
-                foreach ($this->images_type_array as $image_type) {
-                    $a = new \image_manipulation(DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image_name, constant('PRODUCT_IMAGE_' . strtoupper($image_type) . '_WIDTH'), constant('PRODUCT_IMAGE_' . strtoupper($image_type) . '_HEIGHT'), DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/' . strtolower($image_type) . '_images/' . $products_image_name, IMAGE_QUALITY, '');
-                    $a->create();
-                }
+            if ($upload !== null) {
+                $this->writeTogether(function () use ($productId, $upload): void {
+                    $sql_data_array = ['products_image' => $this->storeProductImage($upload)];
+                    $this->writeRow(TABLE_PRODUCTS, $sql_data_array, 'update', "products_id = '" . (int)$productId . "'");
+                });
             }
         }
 
@@ -364,11 +364,9 @@ final class ProductAction extends BaseAction
         if (xtc_db_num_rows($products_query) < 1) {
             return $this->errormessage(sprintf('Product not found: %s', $productId));
         } else {
-            define('_VALID_XTC', true);
+            $upload = FileUpload::accept('image_name', $this->accepted_image_extensions, $this->accepted_image_mime_types);
 
-            // include needed classes
-            require_once(DIR_FS_CATALOG . DIR_ADMIN . 'includes/classes/' . IMAGE_MANIPULATOR);
-
+            $imageId = null;
             $where = '';
             if (isset($this->options['image_id'])) {
                 $imageId = (int)$this->options['image_id'];
@@ -390,41 +388,43 @@ final class ProductAction extends BaseAction
                 $images['products_id'] = (int)$productId;
             }
 
-            foreach ($images as $key => $value) {
-                if (isset($this->options[$key])) {
-                    $images[$key] = $this->options[$key];
-                }
-            }
+            $images = $this->applyInput($images, $options);
 
             // Input validation
             $this->checkTableData(TABLE_PRODUCTS_IMAGES, $images);
-            xtc_db_perform(TABLE_PRODUCTS_IMAGES, $images, $action, $where);
+            $this->checkLanguageRows(TABLE_PRODUCTS_IMAGES_DESCRIPTION, $where, $options);
 
-            if (!isset($imageId)) {
-                $imageId = xtc_db_insert_id();
-            }
-            $this->InsertUpdateImagesDescription($productId, $imageId, $options);
-
-            if ($products_image = xtc_try_upload('image_name', DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/', '777', $this->accepted_image_extensions, $this->accepted_image_mime_types)) {
-                $products_image_name = preg_replace('/[^\d\w\-\_\.]/', '', $products_image->filename);
-
-                rename(DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image->filename, DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image_name);
-
-                //image chmod
-                chmod(DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image_name, 0644);
-
-                xtc_db_query("UPDATE " . TABLE_PRODUCTS_IMAGES . "
-                                   SET image_name = '" . xtc_db_input($products_image_name) . "'
-                                 WHERE image_id = '" . (int)$imageId . "'");
-
-                foreach ($this->images_type_array as $image_type) {
-                    $a = new \image_manipulation(DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/original_images/' . $products_image_name, constant('PRODUCT_IMAGE_' . strtoupper($image_type) . '_WIDTH'), constant('PRODUCT_IMAGE_' . strtoupper($image_type) . '_HEIGHT'), DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/' . strtolower($image_type) . '_images/' . $products_image_name, IMAGE_QUALITY, '');
-                    $a->create();
+            $this->writeTogether(function () use ($productId, $options, $upload, $images, $action, $where, $imageId): void {
+                if ($upload !== null) {
+                    $images['image_name'] = $this->storeProductImage($upload);
                 }
-            }
+                $this->writeRow(TABLE_PRODUCTS_IMAGES, $images, $action, $where);
+                $this->InsertUpdateImagesDescription($productId, $imageId ?? (int)xtc_db_insert_id(), $options);
+            });
         }
 
         return $this->GetProductImages($productId);
+    }
+
+    /**
+     * Store an image of a product in all sizes.
+     *
+     * @param FileUpload $upload The image
+     *
+     * @return string The file name
+     */
+    private function storeProductImage(FileUpload $upload): string
+    {
+        $directory = DIR_FS_CATALOG . DIR_WS_IMAGES . 'product_images/';
+        $sizes = [];
+        foreach ($this->images_type_array as $image_type) {
+            $sizes[$directory . strtolower($image_type) . '_images/'] = [
+                constant('PRODUCT_IMAGE_' . strtoupper($image_type) . '_WIDTH'),
+                constant('PRODUCT_IMAGE_' . strtoupper($image_type) . '_HEIGHT'),
+            ];
+        }
+
+        return $this->storeImage($upload, $directory . 'original_images/', $sizes);
     }
 
     /**
@@ -479,11 +479,7 @@ final class ProductAction extends BaseAction
                     $image_description['language_id'] = (int)$languages['languages_id'];
                 }
 
-                foreach ($image_description as $key => $value) {
-                    if (isset($this->options[$languages['code']][$key])) {
-                        $image_description[$key] = $this->options[$languages['code']][$key];
-                    }
-                }
+                $image_description = $this->applyInput($image_description, $this->options[$languages['code']]);
 
                 $this->prepareTableOperation(
                     $operations,
@@ -541,15 +537,11 @@ final class ProductAction extends BaseAction
                     $xsell['products_id'] = (int)$productId;
                 }
 
-                foreach ($xsell as $key => $value) {
-                    if (isset($this->options[$key])) {
-                        $xsell[$key] = $this->options[$key];
-                    }
-                }
+                $xsell = $this->applyInput($xsell, $options);
 
                 // Input validation
                 $this->checkTableData(TABLE_PRODUCTS_XSELL, $xsell);
-                xtc_db_perform(TABLE_PRODUCTS_XSELL, $xsell, $action, "products_id = '" . (int)$productId . "' AND xsell_id = '" . (int)$this->options['xsell_id'] . "'");
+                $this->writeRow(TABLE_PRODUCTS_XSELL, $xsell, $action, "products_id = '" . (int)$productId . "' AND xsell_id = '" . (int)$this->options['xsell_id'] . "'");
             }
         }
 
@@ -626,15 +618,11 @@ final class ProductAction extends BaseAction
                     $attributes['products_id'] = (int)$productId;
                 }
 
-                foreach ($attributes as $key => $value) {
-                    if (isset($this->options[$key])) {
-                        $attributes[$key] = $this->options[$key];
-                    }
-                }
+                $attributes = $this->applyInput($attributes, $options);
 
                 // Input validation
                 $this->checkTableData(TABLE_PRODUCTS_ATTRIBUTES, $attributes);
-                xtc_db_perform(TABLE_PRODUCTS_ATTRIBUTES, $attributes, $action, "products_id = '" . (int)$productId . "' " . $where);
+                $this->writeRow(TABLE_PRODUCTS_ATTRIBUTES, $attributes, $action, "products_id = '" . (int)$productId . "' " . $where);
             }
         }
 
@@ -704,15 +692,11 @@ final class ProductAction extends BaseAction
                     $tags['products_id'] = (int)$productId;
                 }
 
-                foreach ($tags as $key => $value) {
-                    if (isset($this->options[$key])) {
-                        $tags[$key] = $this->options[$key];
-                    }
-                }
+                $tags = $this->applyInput($tags, $options);
 
                 // Input validation
                 $this->checkTableData(TABLE_PRODUCTS_TAGS, $tags);
-                xtc_db_perform(TABLE_PRODUCTS_TAGS, $tags, $action, "products_id = '" . (int)$productId . "' " . $where);
+                $this->writeRow(TABLE_PRODUCTS_TAGS, $tags, $action, "products_id = '" . (int)$productId . "' " . $where);
             }
         }
 
@@ -749,12 +733,35 @@ final class ProductAction extends BaseAction
             $languages_query = xtc_db_query("SELECT *
                                                  FROM " . TABLE_LANGUAGES);
             while ($languages = xtc_db_fetch_array($languages_query)) {
+                $upload = FileUpload::accept(
+                    'content_file',
+                    array_merge(
+                        $this->accepted_image_extensions,
+                        $this->accepted_file_extensions,
+                        $this->accepted_extfile_extensions,
+                        $this->accepted_audio_extensions,
+                        $this->accepted_movie_extensions,
+                        $this->accepted_compressed_extensions
+                    ),
+                    array_merge(
+                        $this->accepted_image_mime_types,
+                        $this->accepted_file_mime_types,
+                        $this->accepted_extfile_mime_types,
+                        $this->accepted_audio_mime_types,
+                        $this->accepted_movie_mime_types,
+                        $this->accepted_compressed_mime_types
+                    ),
+                    $languages['code']
+                );
+
                 if (!$this->hasLanguageOptions($languages['code'])) {
+                    if ($upload !== null) {
+                        return $this->errormessage(sprintf('%s: content_file needs another column', $languages['code']), 400);
+                    }
                     continue;
                 }
 
                 $where = '';
-                $contentId = null;
                 if (isset($this->options[$languages['code']]['content_id'])) {
                     $contentId = (int)$this->options[$languages['code']]['content_id'];
                     $where = "AND content_id = '" . (int)$contentId . "'";
@@ -775,11 +782,7 @@ final class ProductAction extends BaseAction
                     $content['languages_id'] = (int)$languages['languages_id'];
                 }
 
-                foreach ($content as $key => $value) {
-                    if (isset($this->options[$languages['code']][$key])) {
-                        $content[$key] = $this->options[$languages['code']][$key];
-                    }
-                }
+                $content = $this->applyInput($content, $this->options[$languages['code']]);
 
                 $this->prepareTableOperation(
                     $operations,
@@ -788,35 +791,21 @@ final class ProductAction extends BaseAction
                     $action,
                     "products_id = '" . (int)$productId . "' " . $where
                 );
-                $operationIndex = array_key_last($operations);
-                $operations[$operationIndex]['content_id'] = $contentId;
-                $operations[$operationIndex]['language_code'] = $languages['code'];
+                $operations[array_key_last($operations)]['upload'] = $upload;
             }
 
-            foreach ($operations as $operation) {
-                xtc_db_perform(
-                    $operation['table'],
-                    $operation['data'],
-                    $operation['action'],
-                    $operation['where']
-                );
-                $contentId = $operation['content_id'] ?? xtc_db_insert_id();
-                $languageCode = $operation['language_code'];
-
-                if ($content_file = xtc_try_upload(array($languageCode => 'content_file'), DIR_FS_CATALOG . 'media/products/', '777', array_merge($this->accepted_image_extensions, $this->accepted_file_extensions, $this->accepted_extfile_extensions, $this->accepted_audio_extensions, $this->accepted_movie_extensions, $this->accepted_compressed_extensions), array_merge($this->accepted_image_mime_types, $this->accepted_file_mime_types, $this->accepted_extfile_mime_types, $this->accepted_audio_mime_types, $this->accepted_movie_mime_types, $this->accepted_compressed_mime_types))) {
-                    $content_file_name = preg_replace('/[^\d\w\-\_\.]/', '', $content_file->filename);
-
-                    rename(DIR_FS_CATALOG . 'media/products/' . $content_file->filename, DIR_FS_CATALOG . 'media/products/' . $content_file_name);
-                    copy(DIR_FS_CATALOG . 'media/products/' . $content_file_name, DIR_FS_CATALOG . 'media/products/backup/' . $content_file_name);
-
-                    //content chmod
-                    chmod(DIR_FS_CATALOG . 'media/products/' . $content_file_name, 0644);
-
-                    xtc_db_query("UPDATE " . TABLE_PRODUCTS_CONTENT . "
-                                       SET content_file = '" . xtc_db_input($content_file_name) . "'
-                                     WHERE content_id = '" . (int)$contentId . "'");
+            $this->writeTogether(function () use ($operations): void {
+                foreach ($operations as $index => $operation) {
+                    if ($operation['upload'] !== null) {
+                        $operations[$index]['data']['content_file'] = $this->storeFile(
+                            $operation['upload'],
+                            DIR_FS_CATALOG . 'media/products/',
+                            DIR_FS_CATALOG . 'media/products/backup/'
+                        );
+                    }
                 }
-            }
+                $this->executeTableOperations($operations);
+            });
         }
 
         return $this->GetProductContent($productId);
@@ -869,15 +858,11 @@ final class ProductAction extends BaseAction
                 $specials['specials_date_added'] = 'now()';
             }
 
-            foreach ($specials as $key => $value) {
-                if (isset($this->options[$key])) {
-                    $specials[$key] = $this->options[$key];
-                }
-            }
+            $specials = $this->applyInput($specials, $options);
 
             // Input validation
             $this->checkTableData(TABLE_SPECIALS, $specials);
-            xtc_db_perform(TABLE_SPECIALS, $specials, $action, "products_id = '" . (int)$productId . "' " . $where);
+            $this->writeRow(TABLE_SPECIALS, $specials, $action, "products_id = '" . (int)$productId . "' " . $where);
         }
 
         return $this->GetProductSpecials($productId);
@@ -933,15 +918,11 @@ final class ProductAction extends BaseAction
                     $personal_offer['products_id'] = (int)$productId;
                 }
 
-                foreach ($personal_offer as $key => $value) {
-                    if (isset($this->options[$key])) {
-                        $personal_offer[$key] = $this->options[$key];
-                    }
-                }
+                $personal_offer = $this->applyInput($personal_offer, $options);
 
                 // Input validation
                 $this->checkTableData(TABLE_PERSONAL_OFFERS_BY . $statusId, $personal_offer);
-                xtc_db_perform(TABLE_PERSONAL_OFFERS_BY . $statusId, $personal_offer, $action, "products_id = '" . (int)$productId . "' " . $where);
+                $this->writeRow(TABLE_PERSONAL_OFFERS_BY . $statusId, $personal_offer, $action, "products_id = '" . (int)$productId . "' " . $where);
             }
         }
 

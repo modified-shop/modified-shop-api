@@ -15,6 +15,7 @@
 namespace api\v1\Action\Category;
 
 use api\v1\Action\BaseAction;
+use api\v1\Utility\FileUpload;
 use Exception;
 
 /**
@@ -24,6 +25,13 @@ final class CategoryAction extends BaseAction
 {
     use CategoryGetAction;
     use CategoryDeleteAction;
+
+    /**
+     * Parts of the "with" option and the permission each of them requires.
+     */
+    public const WITH_PERMISSIONS = [
+        'products' => 'CategoryGetCategoryProducts',
+    ];
 
     /**
      * @var mixed[]
@@ -49,16 +57,18 @@ final class CategoryAction extends BaseAction
         $this->hydrate($options);
 
         if (isset($this->options[TABLE_CATEGORIES])) {
-            $categories = $this->InsertUpdateCategory(0, $this->options[TABLE_CATEGORIES]);
-            $categoryId = $categories['categories_id'];
+            $this->checkLanguageRows(TABLE_CATEGORIES_DESCRIPTION);
+
+            $this->writeTogether(function () use ($options, &$categoryId): void {
+                $categoryId = $this->InsertUpdateCategory(0, $options[TABLE_CATEGORIES])['categories_id'];
+                if (isset($options[TABLE_CATEGORIES_DESCRIPTION])) {
+                    $this->InsertUpdateDescription($categoryId, $options[TABLE_CATEGORIES_DESCRIPTION]);
+                }
+            });
         }
 
         if (!isset($categoryId)) {
             throw new Exception('Category ID required');
-        } else {
-            if (isset($this->options[TABLE_CATEGORIES_DESCRIPTION])) {
-                $categories_description = $this->InsertUpdateDescription($categoryId, $this->options[TABLE_CATEGORIES_DESCRIPTION]);
-            }
         }
 
         return $this->GetCategoryDetails($categoryId);
@@ -87,10 +97,6 @@ final class CategoryAction extends BaseAction
                                            WHERE categories_id = '" . (int)$categoryId . "'");
         if (xtc_db_num_rows($category_query) < 1) {
             return $this->errormessage(sprintf('Category not found: %s', $categoryId));
-        } else {
-            if (isset($this->options[TABLE_CATEGORIES])) {
-                $categories = $this->InsertUpdateCategory($categoryId, $this->options[TABLE_CATEGORIES]);
-            }
         }
 
         $category_query = xtc_db_query("SELECT *
@@ -98,11 +104,18 @@ final class CategoryAction extends BaseAction
                                            WHERE categories_id = '" . (int)$categoryId . "'");
         if (xtc_db_num_rows($category_query) < 1) {
             return $this->errormessage(sprintf('Category description not found: %s', $categoryId));
-        } else {
-            if (isset($this->options[TABLE_CATEGORIES_DESCRIPTION])) {
-                $categories_description = $this->InsertUpdateDescription($categoryId, $this->options[TABLE_CATEGORIES_DESCRIPTION]);
-            }
         }
+
+        $this->checkLanguageRows(TABLE_CATEGORIES_DESCRIPTION, "categories_id = '" . (int)$categoryId . "'");
+
+        $this->writeTogether(function () use ($options, $categoryId): void {
+            if (isset($options[TABLE_CATEGORIES])) {
+                $this->InsertUpdateCategory($categoryId, $options[TABLE_CATEGORIES]);
+            }
+            if (isset($options[TABLE_CATEGORIES_DESCRIPTION])) {
+                $this->InsertUpdateDescription($categoryId, $options[TABLE_CATEGORIES_DESCRIPTION]);
+            }
+        });
 
         return $this->GetCategoryDetails($categoryId);
     }
@@ -137,17 +150,13 @@ final class CategoryAction extends BaseAction
             $categories['date_added'] = 'now()';
         }
 
-        foreach ($categories as $key => $value) {
-            if (isset($this->options[$key])) {
-                $categories[$key] = $this->options[$key];
-            }
-        }
+        $categories = $this->applyInput($categories, $options);
 
         // Input validation
         $this->checkTableData(TABLE_CATEGORIES, $categories);
         unset($categories['categories_id']);
 
-        xtc_db_perform(TABLE_CATEGORIES, $categories, $action, "categories_id = '" . (int)$categoryId . "'");
+        $this->writeRow(TABLE_CATEGORIES, $categories, $action, "categories_id = '" . (int)$categoryId . "'");
         if ($action == 'insert') {
             $categoryId = xtc_db_insert_id();
         }
@@ -196,11 +205,7 @@ final class CategoryAction extends BaseAction
                 if (xtc_db_num_rows($categories_description_query) > 0) {
                     $categories_description = xtc_db_fetch_array($categories_description_query);
 
-                    foreach ($categories_description as $key => $value) {
-                        if (isset($this->options[$languages['code']][$key])) {
-                            $categories_description[$key] = $this->options[$languages['code']][$key];
-                        }
-                    }
+                    $categories_description = $this->applyInput($categories_description, $this->options[$languages['code']]);
 
                     $this->prepareTableOperation(
                         $operations,
@@ -214,11 +219,7 @@ final class CategoryAction extends BaseAction
                     $categories_description['categories_id'] = (int)$categoryId;
                     $categories_description['language_id'] = (int)$languages['languages_id'];
 
-                    foreach ($categories_description as $key => $value) {
-                        if (isset($this->options[$languages['code']][$key])) {
-                            $categories_description[$key] = $this->options[$languages['code']][$key];
-                        }
-                    }
+                    $categories_description = $this->applyInput($categories_description, $this->options[$languages['code']]);
 
                     $this->prepareTableOperation(
                         $operations,
@@ -276,15 +277,11 @@ final class CategoryAction extends BaseAction
                     $products['categories_id'] = (int)$categoryId;
                 }
 
-                foreach ($products as $key => $value) {
-                    if (isset($this->options[$key])) {
-                        $products[$key] = $this->options[$key];
-                    }
-                }
+                $products = $this->applyInput($products, $options);
 
                 // Input validation
                 $this->checkTableData(TABLE_PRODUCTS_TO_CATEGORIES, $products);
-                xtc_db_perform(TABLE_PRODUCTS_TO_CATEGORIES, $products, $action, "categories_id = '" . (int)$categoryId . "' AND products_id = '" . (int)$this->options['products_id'] . "'");
+                $this->writeRow(TABLE_PRODUCTS_TO_CATEGORIES, $products, $action, "categories_id = '" . (int)$categoryId . "' AND products_id = '" . (int)$this->options['products_id'] . "'");
             }
         }
 
@@ -313,31 +310,28 @@ final class CategoryAction extends BaseAction
         if (xtc_db_num_rows($category_query) < 1) {
             return $this->errormessage(sprintf('Category not found: %s', $categoryId));
         } else {
-            define('_VALID_XTC', true);
-
-            // include needed classes
-            require_once(DIR_FS_CATALOG . DIR_ADMIN . 'includes/classes/' . IMAGE_MANIPULATOR);
-
+            $uploads = [];
             foreach ($this->images_type_array as $image_type) {
-                if ($categories_image = xtc_try_upload('categories_image' . $image_type, DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/original_images/', '777', $this->accepted_image_extensions, $this->accepted_image_mime_types)) {
-                    $categories_image_name = preg_replace('/[^\d\w\-\_\.]/', '', $categories_image->filename);
-
-                    rename(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/original_images/' . $categories_image->filename, DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/original_images/' . $categories_image_name);
-
-                    //image chmod
-                    chmod(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/original_images/' . $categories_image_name, 0644);
-
-                    xtc_db_query("UPDATE " . TABLE_CATEGORIES . "
-                                       SET categories_image" . $image_type . " = '" . xtc_db_input($categories_image_name) . "'
-                                     WHERE categories_id = '" . (int)$categoryId . "'");
-
-                    if (is_file(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/' . $categories_image_name)) {
-                        unlink(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/' . $categories_image_name);
-                    }
-
-                    $a = new \image_manipulation(DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/original_images/' . $categories_image_name, constant('CATEGORIES_IMAGE' . strtoupper($image_type) . '_WIDTH'), constant('CATEGORIES_IMAGE' . strtoupper($image_type) . '_HEIGHT'), DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/' . $categories_image_name, IMAGE_QUALITY, '');
-                    $a->create();
+                $upload = FileUpload::accept('categories_image' . $image_type, $this->accepted_image_extensions, $this->accepted_image_mime_types);
+                if ($upload !== null) {
+                    $uploads[$image_type] = $upload;
                 }
+            }
+
+            if ($uploads !== []) {
+                $this->writeTogether(function () use ($categoryId, $uploads): void {
+                    $directory = DIR_FS_CATALOG . DIR_WS_IMAGES . 'categories/';
+                    $sql_data_array = [];
+                    foreach ($uploads as $image_type => $upload) {
+                        $sql_data_array['categories_image' . $image_type] = $this->storeImage($upload, $directory . 'original_images/', [
+                            $directory => [
+                                constant('CATEGORIES_IMAGE' . strtoupper($image_type) . '_WIDTH'),
+                                constant('CATEGORIES_IMAGE' . strtoupper($image_type) . '_HEIGHT'),
+                            ],
+                        ]);
+                    }
+                    $this->writeRow(TABLE_CATEGORIES, $sql_data_array, 'update', "categories_id = '" . (int)$categoryId . "'");
+                });
             }
         }
         return null;

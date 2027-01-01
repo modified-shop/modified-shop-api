@@ -37,8 +37,17 @@ use OpenApi\Attributes as OA;
                     new OA\Property(
                         property: 'customers',
                         type: 'object',
-                        description: 'Columns of the customers database table. The exact set is '
-                            . 'installation-specific; discover it via GET /api/v1/schema/customers.'
+                        description: 'These columns of the customers database table: customers_cid, '
+                            . 'customers_vat_id, customers_vat_id_status, customers_warning, '
+                            . 'customers_status, customers_gender, customers_firstname, customers_lastname, '
+                            . 'customers_dob, customers_email_address, customers_default_address_id, '
+                            . 'customers_telephone, customers_fax, customers_newsletter, member_flag, '
+                            . 'delete_user, account_type, payment_unallowed, shipping_unallowed, '
+                            . 'refferers_id, customers_date_added. All other columns are ignored, including '
+                            . 'those added by other modules. In addition, customers_password takes the plain '
+                            . 'password, which the shop stores hashed, or a hash created with '
+                            . 'password_hash(). A password of 32 hexadecimal digits is rejected, as it looks '
+                            . 'like an MD5 hash.'
                     ),
                     new OA\Property(
                         property: 'customers_info',
@@ -60,6 +69,18 @@ use OpenApi\Attributes as OA;
         new OA\Response(
             response: 201,
             description: 'customer data',
+        ),
+        new OA\Response(
+            response: 400,
+            description: 'value not allowed'
+        ),
+        new OA\Response(
+            response: 403,
+            description: 'admin group not allowed'
+        ),
+        new OA\Response(
+            response: 409,
+            description: 'email address already in use'
         )
     ],
     security: [

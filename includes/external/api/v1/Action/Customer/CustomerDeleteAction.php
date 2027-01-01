@@ -42,9 +42,13 @@ trait CustomerDeleteAction
                                            WHERE customers_id = '" . (int)$customerId . "'");
         if (xtc_db_num_rows($customer_query) < 1) {
             return $this->errormessage(sprintf('Customer not found: %s', $customerId));
+        } elseif ($this->isAdmin(xtc_db_fetch_array($customer_query))) {
+            return $this->errormessage('Admin accounts cannot be deleted by the API', 403);
         } else {
             // disable Exception
             $this->throw_exception = false;
+
+            $this->deleteApiData($customerId);
 
             $this->DeleteInfo($customerId);
             $this->DeleteAllIp($customerId);
@@ -62,6 +66,24 @@ trait CustomerDeleteAction
     }
 
     /**
+     * Delete the API permissions, tokens and webhooks of an account.
+     *
+     * @param int $customerId The customer id
+     *
+     * @return void
+     */
+    private function deleteApiData(int $customerId): void
+    {
+        xtc_db_query("DELETE FROM `api_access` WHERE customers_id = '" . (int)$customerId . "'");
+        xtc_db_query("DELETE FROM `api_refresh_tokens` WHERE customers_id = '" . (int)$customerId . "'");
+        xtc_db_query("DELETE d FROM `api_event_deliveries` d
+                        JOIN `api_subscriptions` s
+                             ON s.subscription_id = d.subscription_id
+                       WHERE s.customers_id = '" . (int)$customerId . "'");
+        xtc_db_query("DELETE FROM `api_subscriptions` WHERE customers_id = '" . (int)$customerId . "'");
+    }
+
+    /**
      * Delete a customer info by the given customer id.
      *
      * @param int $customerId The customer id
@@ -75,6 +97,9 @@ trait CustomerDeleteAction
         // Input validation
         if (empty($customerId)) {
             throw new Exception('Customer ID required');
+        }
+        if (($error = $this->adminError($customerId)) !== null) {
+            return $error;
         }
 
         $customer_query = xtc_db_query("SELECT *
@@ -104,6 +129,9 @@ trait CustomerDeleteAction
         // Input validation
         if (empty($customerId)) {
             throw new Exception('Customer ID required');
+        }
+        if (($error = $this->adminError($customerId)) !== null) {
+            return $error;
         }
 
         $where = '';
@@ -162,6 +190,9 @@ trait CustomerDeleteAction
         if (empty($customerId)) {
             throw new Exception('Customer ID required');
         }
+        if (($error = $this->adminError($customerId)) !== null) {
+            return $error;
+        }
 
         $where = '';
         if ($memoId > 0) {
@@ -218,6 +249,9 @@ trait CustomerDeleteAction
         // Input validation
         if (empty($customerId)) {
             throw new Exception('Customer ID required');
+        }
+        if (($error = $this->adminError($customerId)) !== null) {
+            return $error;
         }
 
         $where = '';
@@ -276,6 +310,9 @@ trait CustomerDeleteAction
         if (empty($customerId)) {
             throw new Exception('Customer ID required');
         }
+        if (($error = $this->adminError($customerId)) !== null) {
+            return $error;
+        }
 
         $where = '';
         if ($addressBookId > 0) {
@@ -332,6 +369,9 @@ trait CustomerDeleteAction
         // Input validation
         if (empty($customerId)) {
             throw new Exception('Customer ID required');
+        }
+        if (($error = $this->adminError($customerId)) !== null) {
+            return $error;
         }
 
         $where = '';
@@ -393,6 +433,9 @@ trait CustomerDeleteAction
         // Input validation
         if (empty($customerId)) {
             throw new Exception('Customer ID required');
+        }
+        if (($error = $this->adminError($customerId)) !== null) {
+            return $error;
         }
 
         $where = '';

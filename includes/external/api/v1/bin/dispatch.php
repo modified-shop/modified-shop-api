@@ -24,6 +24,10 @@ if (PHP_SAPI !== 'cli') {
 // shop bootstrap (defines DIR_FS_EXTERNAL, xtc_db_* and the configuration constants)
 require_once(__DIR__ . '/../../../../../includes/application_top_callback.php');
 
+if (!defined('MODULE_API_ACCESS_STATUS') || MODULE_API_ACCESS_STATUS != 'true') {
+    fwrite(STDERR, "modified API is disabled (MODULE_API_ACCESS_STATUS)\n");
+    exit(1);
+}
 if (!defined('MODULE_API_ACCESS_WEBHOOKS_STATUS') || MODULE_API_ACCESS_WEBHOOKS_STATUS != 'true') {
     fwrite(STDERR, "webhooks are disabled (MODULE_API_ACCESS_WEBHOOKS_STATUS)\n");
     exit(1);

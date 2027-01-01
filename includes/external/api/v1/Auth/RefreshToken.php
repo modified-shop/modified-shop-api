@@ -27,6 +27,8 @@ use OpenApi\Attributes as OA;
         . 'user credentials. The refresh token can be sent either as a request header (refresh_token) '
         . 'or as a form field (refresh_token). On success a brand new access token and a new refresh '
         . 'token are returned; the presented refresh token is rotated (invalidated) in the process. '
+        . 'Of several concurrent calls with the same token only one succeeds. Changing the account '
+        . 'password invalidates all refresh tokens issued before. '
         . 'If the token was issued with a device_id, the same device_id must be presented again here; '
         . 'a mismatch is treated the same as refresh token reuse (all sessions of the account are revoked).',
     operationId: 'oauthRefresh',
@@ -105,26 +107,8 @@ final class RefreshToken
         /* Ensures the module is installed (throws otherwise). */
         TokenIssuer::secret();
 
-        /* The refresh token may be sent as a request header or as a body field. */
-        $refresh = "";
-        if ($header = $request->getHeaderLine("refresh_token")) {
-            $refresh = $header;
-        }
-        if ($refresh === "") {
-            $body = (array)$request->getParsedBody();
-            if (isset($body["refresh_token"])) {
-                $refresh = (string)$body["refresh_token"];
-            }
-        }
-
-        /* Optional device binding: may be sent as a header or a body field. */
-        $deviceId = $request->getHeaderLine("device_id");
-        if ($deviceId === "") {
-            $body = (array)$request->getParsedBody();
-            if (isset($body["device_id"])) {
-                $deviceId = (string)$body["device_id"];
-            }
-        }
+        $refresh = RequestField::read($request, 'refresh_token');
+        $deviceId = RequestField::read($request, 'device_id');
 
         $repository = new RefreshTokenRepository();
 
@@ -145,7 +129,17 @@ final class RefreshToken
             return $this->unauthorized($response, "Invalid refresh token");
         }
 
-        /* Revoked token presented again. */
+        /* Account gone, access removed or password changed since the login: */
+        /* the token has ended. That is checked first, as an old token says */
+        /* nothing about the sessions started since. The subject (email) is */
+        /* resolved fresh so it stays current. */
+        $account = ApiAccount::byRefreshToken($row, $refresh);
+        if ($account === null) {
+            $repository->delete($refresh);
+            return $this->unauthorized($response, "Invalid refresh token");
+        }
+
+        /* Rotated token presented again. */
         if ((int)$row['revoked'] === 1) {
             $revokedAt = isset($row['revoked_at']) ? (int)$row['revoked_at'] : 0;
 
@@ -157,8 +151,8 @@ final class RefreshToken
             }
 
             /* Otherwise a rotated token is being replayed: treat as theft, */
-            /* revoke every session of the account and log it for the merchant. */
-            $repository->revokeAllForCustomer($customersId);
+            /* end every session of the account and log it for the merchant. */
+            $repository->deleteAllForCustomer($customersId);
             $this->loggerHandler->createLogger()->warning(
                 'Refresh token reuse detected; revoked all sessions',
                 [
@@ -176,7 +170,7 @@ final class RefreshToken
         /* is treated like reuse: whoever presented it is not the original device. */
         $boundDeviceId = isset($row['device_id']) ? (string)$row['device_id'] : '';
         if ($boundDeviceId !== '' && $boundDeviceId !== $deviceId) {
-            $repository->revokeAllForCustomer($customersId);
+            $repository->deleteAllForCustomer($customersId);
             $this->loggerHandler->createLogger()->warning(
                 'Refresh token device mismatch; revoked all sessions',
                 [
@@ -187,33 +181,23 @@ final class RefreshToken
             return $this->unauthorized($response, "Invalid refresh token");
         }
 
-        /* Re-check that the account still exists and still has API access; */
-        /* the subject (email) is resolved fresh so it stays current. */
-        $customer_query = xtc_db_query("SELECT c.customers_email_address
-                                            FROM " . TABLE_CUSTOMERS . " c
-                                            JOIN `api_access` aa
-                                                 ON aa.customers_id = c.customers_id
-                                           WHERE c.customers_id = '" . $customersId . "'
-                                           LIMIT 1");
-        $customer = xtc_db_fetch_array($customer_query);
-
-        if (!isset($customer['customers_email_address'])) {
-            /* Account gone or access removed: burn the token and reject. */
-            $repository->revokeById((int)$row['id']);
+        /* Rotate. The successor is stored before the presented token is revoked, */
+        /* so a full logout running in between catches at least one of the two, and */
+        /* it is only handed out by the one request that did revoke the old token. */
+        $data = $this->tokenIssuer->issue(
+            (string)$account['customers_email_address'],
+            $customersId,
+            TokenIssuer::passwordMark((string)$account['customers_password']),
+            $deviceId
+        );
+        if (!$repository->revoke($refresh)) {
+            $repository->delete($data['refresh_token']);
             return $this->unauthorized($response, "Invalid refresh token");
         }
 
-        /* Rotate: invalidate the presented refresh token and issue a fresh pair. */
-        $repository->revokeById((int)$row['id']);
-        $data = $this->tokenIssuer->issue(
-            (string)$customer['customers_email_address'],
-            $customersId,
-            $deviceId
-        );
-
         $response->getBody()->write((string)json_encode($data));
 
-        return $response->withHeader('Content-Type', 'application/json')->withStatus(200);
+        return TokenIssuer::withTokenHeaders($response)->withStatus(200);
     }
 
     /**

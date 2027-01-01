@@ -18,7 +18,7 @@ namespace api\v1\Auth;
  * Persistence for opaque refresh tokens.
  *
  * Only a SHA-256 hash of each refresh token is stored, so a database leak does
- * not expose usable tokens. Rows can be revoked (logout / rotation) and expire.
+ * not expose usable tokens. Rows are revoked by a rotation, deleted by a logout and expire.
  */
 final class RefreshTokenRepository
 {
@@ -35,6 +35,25 @@ final class RefreshTokenRepository
     }
 
     /**
+     * Run a query and turn the core's error return value into an exception.
+     *
+     * @param string $sql The SQL statement
+     *
+     * @throws \RuntimeException When the statement failed
+     *
+     * @return mixed The query result
+     */
+    private static function query(string $sql)
+    {
+        $result = xtc_db_query($sql);
+        if ($result === false) {
+            throw new \RuntimeException('Refresh token storage not available');
+        }
+
+        return $result;
+    }
+
+    /**
      * Persist a new refresh token (stored hashed).
      *
      * @param int $customersId The owning customer id
@@ -45,6 +64,8 @@ final class RefreshTokenRepository
      *                         when the client did not send one, which leaves
      *                         the token unbound (no device check on refresh)
      *
+     * @throws \RuntimeException When the token could not be stored
+     *
      * @return void
      */
     public function store(
@@ -54,7 +75,7 @@ final class RefreshTokenRepository
         int $createdAt,
         string $deviceId = ''
     ): void {
-        $data = [
+        $sql_data_array = [
             'customers_id' => $customersId,
             'token_hash' => self::hash($token),
             'expires_at' => $expiresAt,
@@ -63,80 +84,87 @@ final class RefreshTokenRepository
             'device_id' => $deviceId,
         ];
 
-        xtc_db_perform('api_refresh_tokens', $data);
-    }
-
-    /**
-     * Look up a non-revoked, non-expired refresh token.
-     *
-     * @param string $token The plain refresh token
-     *
-     * @return array<string,mixed>|null The row when valid, otherwise null
-     */
-    public function findValid(string $token): ?array
-    {
-        $query = xtc_db_query("SELECT *
-                                   FROM `api_refresh_tokens`
-                                  WHERE token_hash = '" . xtc_db_input(self::hash($token)) . "'
-                                    AND revoked = 0
-                                    AND expires_at > '" . time() . "'
-                                  LIMIT 1");
-        $row = xtc_db_fetch_array($query);
-
-        return is_array($row) ? $row : null;
+        if (xtc_db_perform('api_refresh_tokens', $sql_data_array) === false) {
+            throw new \RuntimeException('Refresh token storage not available');
+        }
     }
 
     /**
      * Look up a refresh token regardless of its revoked / expired state.
      *
-     * Used by logout, where an already-expired (but not yet revoked) token must
-     * still resolve to its owner so the session(s) can be revoked.
-     *
      * @param string $token The plain refresh token
+     *
+     * @throws \RuntimeException When the lookup failed
      *
      * @return array<string,mixed>|null The row when it exists, otherwise null
      */
     public function findByToken(string $token): ?array
     {
-        $query = xtc_db_query("SELECT *
-                                   FROM `api_refresh_tokens`
-                                  WHERE token_hash = '" . xtc_db_input(self::hash($token)) . "'
-                                  LIMIT 1");
+        $query = self::query("SELECT *
+                                FROM `api_refresh_tokens`
+                               WHERE token_hash = '" . xtc_db_input(self::hash($token)) . "'
+                               LIMIT 1");
         $row = xtc_db_fetch_array($query);
 
         return is_array($row) ? $row : null;
     }
 
     /**
-     * Revoke a single refresh token by its row id.
+     * Revoke a refresh token that is replaced by a new one.
      *
-     * @param int $id The refresh token row id
+     * The conditional update is what makes a rotation single-use: of several
+     * concurrent callers only one is told that it revoked the token.
      *
-     * @return void
+     * The row is kept, as the token being presented again means that it was
+     * copied. Sessions that end in any other way are deleted instead, because
+     * their clients may not know about it yet.
+     *
+     * @param string $token The plain refresh token
+     *
+     * @throws \RuntimeException When the update failed
+     *
+     * @return bool Whether this call revoked the token
      */
-    public function revokeById(int $id): void
+    public function revoke(string $token): bool
     {
-        xtc_db_query("UPDATE `api_refresh_tokens`
-                         SET revoked = 1,
-                             revoked_at = '" . time() . "'
-                       WHERE id = '" . (int)$id . "'
-                         AND revoked = 0");
+        self::query("UPDATE `api_refresh_tokens`
+                        SET revoked = 1,
+                            revoked_at = '" . time() . "'
+                      WHERE token_hash = '" . xtc_db_input(self::hash($token)) . "'
+                        AND revoked = 0");
+
+        return (int)xtc_db_affected_rows() === 1;
     }
 
     /**
-     * Revoke every refresh token belonging to a customer (e.g. full logout).
+     * Delete a refresh token that can still be used.
      *
-     * @param int $customersId The customer id
+     * @param string $token The plain refresh token
+     *
+     * @throws \RuntimeException When the token could not be deleted
      *
      * @return void
      */
-    public function revokeAllForCustomer(int $customersId): void
+    public function delete(string $token): void
     {
-        xtc_db_query("UPDATE `api_refresh_tokens`
-                         SET revoked = 1,
-                             revoked_at = '" . time() . "'
-                       WHERE customers_id = '" . (int)$customersId . "'
-                         AND revoked = 0");
+        self::query("DELETE FROM `api_refresh_tokens`
+                      WHERE token_hash = '" . xtc_db_input(self::hash($token)) . "'
+                        AND revoked = 0");
+    }
+
+    /**
+     * Delete every refresh token belonging to a customer (e.g. full logout).
+     *
+     * @param int $customersId The customer id
+     *
+     * @throws \RuntimeException When the tokens could not be deleted
+     *
+     * @return void
+     */
+    public function deleteAllForCustomer(int $customersId): void
+    {
+        self::query("DELETE FROM `api_refresh_tokens`
+                      WHERE customers_id = '" . (int)$customersId . "'");
     }
 
     /**

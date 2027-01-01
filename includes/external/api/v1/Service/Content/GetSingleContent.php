@@ -43,7 +43,8 @@ use OpenApi\Attributes as OA;
             schema: new OA\Schema(
                 type: 'string'
             ),
-            description: 'included results (comma separated list). Possible values: content'
+            description: 'included results (comma separated list). Possible values: content. '
+                . 'Each requires the permission of its own endpoint and is left out without it.'
         )
     ],
     responses: [
@@ -104,6 +105,7 @@ final class GetSingleContent extends BaseService
         array $args
     ): ResponseInterface {
         $this->CheckAccess($request, $response);
+        $this->contentAction->allowWith($this->readableParts(ContentAction::WITH_PERMISSIONS));
 
         $contentGroupId = (int)$args['id'];
         $params = $request->getQueryParams();

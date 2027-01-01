@@ -7,11 +7,18 @@ window.onload = function() {
   var docsPath = window.location.pathname;
   var swaggerUrl = docsPath.substring(0, docsPath.lastIndexOf('/docs')) + '/swagger.json';
 
+  // Earlier versions kept the credentials in the browser permanently.
+  try {
+    window.localStorage.removeItem('authorized');
+  } catch (e) {
+    // storage is blocked, so nothing is stored either
+  }
+
   window.ui = SwaggerUIBundle({
     url: swaggerUrl,
     dom_id: '#swagger-ui',
     deepLinking: true,
-    persistAuthorization: true,
+    persistAuthorization: false,
     // Disable the validator.swagger.io badge
     validatorUrl: null,
     presets: [

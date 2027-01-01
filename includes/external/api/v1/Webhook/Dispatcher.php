@@ -44,6 +44,13 @@ final class Dispatcher
     private const REQUEST_TIMEOUT_SECONDS = 10;
 
     /**
+     * The response body is irrelevant except for a short excerpt in the error
+     * text, so the transfer ends once a receiver sends more than this.
+     */
+    private const MAX_RESPONSE_BYTES = 65536;
+    private const ERROR_EXCERPT_BYTES = 200;
+
+    /**
      * Cleanup runs on average every Nth dispatch (see TokenIssuer::PURGE_ODDS).
      */
     private const PURGE_ODDS = 10;
@@ -60,11 +67,6 @@ final class Dispatcher
      * @var array<string, int>
      */
     private $stats = [];
-
-    /**
-     * @var array<int, array>
-     */
-    private $accessRowCache = [];
 
     /**
      * The constructor.
@@ -164,8 +166,7 @@ final class Dispatcher
                 }
 
                 /* Re-check the owner's permission at fan-out time (not only at */
-                /* subscription time), so a revoked permission stops deliveries */
-                /* immediately; the skipped row keeps the decision auditable. */
+                /* subscription time); the skipped row keeps the decision auditable. */
                 $status = $this->hasPermission((int)$subscription['customers_id'], $column) ? 'pending' : 'skipped';
 
                 xtc_db_query("INSERT IGNORE INTO `api_event_deliveries`
@@ -227,7 +228,7 @@ final class Dispatcher
 
             /* Reload the subscription per delivery: it may have been deleted, */
             /* disabled or auto-disabled since the rows were selected. */
-            $subscription_query = xtc_db_query("SELECT subscription_id, url, secret, active, consecutive_failures
+            $subscription_query = xtc_db_query("SELECT subscription_id, customers_id, url, secret, active, consecutive_failures
                                                     FROM `api_subscriptions`
                                                    WHERE subscription_id = '" . (int)$delivery['subscription_id'] . "'
                                                      AND transport = 'webhook'
@@ -236,6 +237,13 @@ final class Dispatcher
 
             if (!is_array($subscription) || (int)$subscription['active'] !== 1) {
                 $this->markSkipped((int)$delivery['delivery_id'], 'subscription deleted or inactive');
+                continue;
+            }
+
+            /* A retry can be sent hours after the fan-out. */
+            $column = EventTypes::requiredColumn((string)$delivery['event_type']);
+            if (!$this->hasPermission((int)$subscription['customers_id'], $column)) {
+                $this->markSkipped((int)$delivery['delivery_id'], 'account deleted or permission revoked');
                 continue;
             }
 
@@ -352,31 +360,101 @@ final class Dispatcher
      */
     private function send(string $url, string $body, array $headers): array
     {
+        if (!defined('CURLOPT_CONNECT_TO')) {
+            return [0, 'libcurl 7.49 or newer is required'];
+        }
+
+        $addresses = UrlValidator::publicAddresses($url);
+        if ($addresses === []) {
+            return [0, 'host does not resolve to a public address'];
+        }
+
+        return $this->post($url, $addresses, $body, $headers);
+    }
+
+    /**
+     * POST to a URL via the given IP addresses.
+     *
+     * If no connection to one can be established, the next is tried within the
+     * same time limit. The request itself is only sent once.
+     *
+     * @param string $url The target URL
+     * @param string[] $addresses The IP addresses to connect to
+     * @param string $body The raw JSON body
+     * @param string[] $headers The request headers
+     *
+     * @return array{0: int, 1: string} HTTP status (0 on transport error) and error text
+     */
+    private function post(string $url, array $addresses, string $body, array $headers): array
+    {
+        $errors = [];
+        $deadline = microtime(true) + self::REQUEST_TIMEOUT_SECONDS;
+        foreach ($addresses as $address) {
+            $timeout = (int)(($deadline - microtime(true)) * 1000);
+            if ($timeout < 1000) {
+                break;
+            }
+            [$httpStatus, $error, $connected] = $this->postTo($address, $url, $body, $headers, $timeout);
+            if ($connected) {
+                return [$httpStatus, $error];
+            }
+            $errors[] = $error;
+        }
+
+        return [0, implode('; ', array_unique($errors)) ?: 'connection failed'];
+    }
+
+    /**
+     * POST to a URL via one IP address.
+     *
+     * @param string $address The IP address to connect to
+     * @param string $url The target URL
+     * @param string $body The raw JSON body
+     * @param string[] $headers The request headers
+     * @param int $timeout The time limit in milliseconds
+     *
+     * @return array{0: int, 1: string, 2: bool} HTTP status (0 on transport error), error text
+     *                                           and whether the request may have been sent
+     */
+    private function postTo(string $address, string $url, string $body, array $headers, int $timeout): array
+    {
+        $received = 0;
+        $excerpt = '';
+
         $curl = curl_init();
         curl_setopt_array($curl, [
             CURLOPT_URL => $url,
             CURLOPT_POST => true,
             CURLOPT_POSTFIELDS => $body,
             CURLOPT_HTTPHEADER => $headers,
-            CURLOPT_RETURNTRANSFER => true,
+            // Applies to any host in the URL, so neither curl nor a proxy resolves the name again.
+            CURLOPT_CONNECT_TO => ['::' . (strpos($address, ':') === false ? $address : '[' . $address . ']') . ':'],
+            CURLOPT_WRITEFUNCTION => static function ($curl, string $chunk) use (&$received, &$excerpt): int {
+                $received += strlen($chunk);
+                $excerpt = substr($excerpt . $chunk, 0, self::ERROR_EXCERPT_BYTES);
+
+                return $received > self::MAX_RESPONSE_BYTES ? 0 : strlen($chunk);
+            },
             CURLOPT_CONNECTTIMEOUT => self::CONNECT_TIMEOUT_SECONDS,
-            CURLOPT_TIMEOUT => self::REQUEST_TIMEOUT_SECONDS,
+            CURLOPT_TIMEOUT_MS => $timeout,
             CURLOPT_FOLLOWLOCATION => false,
-            CURLOPT_PROTOCOLS => CURLPROTO_HTTP | CURLPROTO_HTTPS,
+            CURLOPT_PROTOCOLS => CURLPROTO_HTTPS,
         ]);
 
-        $responseBody = curl_exec($curl);
+        $completed = curl_exec($curl) !== false || $received > self::MAX_RESPONSE_BYTES;
         $httpStatus = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
         $curlError = (string)curl_error($curl);
+        // Nothing is sent to the receiver before the TLS handshake is complete.
+        $connected = curl_getinfo($curl, CURLINFO_APPCONNECT_TIME) > 0;
 
-        if ($responseBody === false || $httpStatus === 0) {
-            return [0, $curlError !== '' ? $curlError : 'connection failed'];
+        if (!$completed || $httpStatus === 0) {
+            return [0, $curlError !== '' ? $curlError : 'connection failed', $connected];
         }
         if ($httpStatus >= 200 && $httpStatus < 300) {
-            return [$httpStatus, ''];
+            return [$httpStatus, '', $connected];
         }
 
-        return [$httpStatus, 'HTTP ' . $httpStatus . ': ' . substr((string)$responseBody, 0, 200)];
+        return [$httpStatus, 'HTTP ' . $httpStatus . ': ' . $excerpt, $connected];
     }
 
     /**
@@ -417,7 +495,7 @@ final class Dispatcher
     }
 
     /**
-     * Check whether an account holds an api_access permission column.
+     * Check whether an existing account holds an api_access permission column.
      *
      * @param int $customersId The account
      * @param string $column The permission column
@@ -430,16 +508,13 @@ final class Dispatcher
             return false;
         }
 
-        if (!isset($this->accessRowCache[$customersId])) {
-            $query = xtc_db_query("SELECT *
-                                       FROM `api_access`
-                                      WHERE customers_id = '" . (int)$customersId . "'
-                                      LIMIT 1");
-            $row = xtc_db_fetch_array($query);
-            $this->accessRowCache[$customersId] = is_array($row) ? $row : [];
-        }
-
-        $access = $this->accessRowCache[$customersId];
+        $query = xtc_db_query("SELECT aa.*
+                                   FROM `api_access` aa
+                                   JOIN " . TABLE_CUSTOMERS . " c
+                                        ON c.customers_id = aa.customers_id
+                                  WHERE aa.customers_id = '" . (int)$customersId . "'
+                                  LIMIT 1");
+        $access = xtc_db_fetch_array($query);
 
         return isset($access[$column]) && (int)$access[$column] === 1;
     }

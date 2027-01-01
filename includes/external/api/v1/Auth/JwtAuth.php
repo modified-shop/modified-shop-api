@@ -16,6 +16,7 @@ namespace api\v1\Auth;
 
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
+use Slim\Exception\HttpUnauthorizedException;
 use OpenApi\Attributes as OA;
 
 #[OA\Post(
@@ -41,7 +42,7 @@ use OpenApi\Attributes as OA;
                     new OA\Property(
                         property: 'username',
                         type: 'string',
-                        description: 'Customer email address with API access enabled'
+                        description: 'Email address of a customer with API access, spelled exactly as in the shop'
                     ),
                     new OA\Property(
                         property: 'password',
@@ -65,6 +66,10 @@ use OpenApi\Attributes as OA;
         new OA\Response(
             response: 401,
             description: 'Authentication failed'
+        ),
+        new OA\Response(
+            response: 429,
+            description: 'Too many failed attempts'
         )
     ]
 )]
@@ -103,48 +108,25 @@ final class JwtAuth
         /* Ensures the module is installed (throws otherwise). */
         TokenIssuer::secret();
 
-        /* Subject may be provided as a request header (user/username) */
-        /* or as a parsed body field (e.g. OAuth2 password grant from Swagger UI). */
-        $usr = "";
-        if ($user = $request->getHeaderLine("user")) {
-            $usr = $user;
-        }
-        if ($user = $request->getHeaderLine("username")) {
-            $usr = $user;
-        }
-        if ($usr === "") {
-            $body = (array)$request->getParsedBody();
-            if (isset($body["username"])) {
-                $usr = (string)$body["username"];
-            } elseif (isset($body["user"])) {
-                $usr = (string)$body["user"];
-            }
-        }
+        /* Set by the Authentication middleware, which verified the credentials. */
+        $customersId = (int)$request->getAttribute(Authentication::ATTRIBUTE_ID);
+        $data = $this->tokenIssuer->issue(
+            (string)$request->getAttribute(Authentication::ATTRIBUTE_EMAIL),
+            $customersId,
+            (string)$request->getAttribute(Authentication::ATTRIBUTE_PASSWORD_MARK),
+            RequestField::read($request, 'device_id')
+        );
 
-        /* Optional device binding: may be sent as a header or a body field. */
-        $deviceId = $request->getHeaderLine("device_id");
-        if ($deviceId === "") {
-            $body = (array)$request->getParsedBody();
-            if (isset($body["device_id"])) {
-                $deviceId = (string)$body["device_id"];
-            }
+        /* If the access was withdrawn in the meantime, this session was stored */
+        /* too late to be ended with the others. */
+        if (ApiAccount::byId($customersId) === null) {
+            (new RefreshTokenRepository())->delete($data['refresh_token']);
+            throw new HttpUnauthorizedException($request, 'Authentication failed');
         }
-
-        /* Resolve the customer id so the refresh token can be tied to the */
-        /* account. Credentials are already verified by the Authentication */
-        /* middleware, so the customer is guaranteed to exist here. */
-        $id_query = xtc_db_query("SELECT customers_id
-                                      FROM " . TABLE_CUSTOMERS . "
-                                     WHERE customers_email_address = '" . xtc_db_input($usr) . "'
-                                     LIMIT 1");
-        $id_row = xtc_db_fetch_array($id_query);
-        $customersId = isset($id_row['customers_id']) ? (int)$id_row['customers_id'] : 0;
-
-        $data = $this->tokenIssuer->issue($usr, $customersId, $deviceId);
 
         // Build the HTTP response
         $response->getBody()->write((string)json_encode($data));
 
-        return $response->withHeader('Content-Type', 'application/json')->withStatus(200);
+        return TokenIssuer::withTokenHeaders($response)->withStatus(200);
     }
 }

@@ -23,4 +23,11 @@ final class ConfigurationAction extends BaseAction
 {
     use ConfigurationGetAction;
     use ConfigurationDeleteAction;
+
+    /**
+     * Parts of the "with" option and the permission each of them requires.
+     */
+    public const WITH_PERMISSIONS = [
+        'configuration' => 'ConfigurationGetConfiguration',
+    ];
 }

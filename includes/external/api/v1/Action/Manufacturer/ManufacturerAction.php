@@ -15,6 +15,7 @@
 namespace api\v1\Action\Manufacturer;
 
 use api\v1\Action\BaseAction;
+use api\v1\Utility\FileUpload;
 use Exception;
 
 /**
@@ -24,6 +25,13 @@ final class ManufacturerAction extends BaseAction
 {
     use ManufacturerGetAction;
     use ManufacturerDeleteAction;
+
+    /**
+     * Parts of the "with" option and the permission each of them requires.
+     */
+    public const WITH_PERMISSIONS = [
+        'products' => 'ManufacturerGetManufacturerProducts',
+    ];
 
     /**
      * Insert a manufacturer by the given options.
@@ -40,16 +48,18 @@ final class ManufacturerAction extends BaseAction
         $this->hydrate($options);
 
         if (isset($this->options[TABLE_MANUFACTURERS])) {
-            $manufacturers = $this->InsertUpdateManufacturer(0, $this->options[TABLE_MANUFACTURERS]);
-            $manufacturerId = $manufacturers['manufacturers_id'];
+            $this->checkLanguageRows(TABLE_MANUFACTURERS_INFO);
+
+            $this->writeTogether(function () use ($options, &$manufacturerId): void {
+                $manufacturerId = $this->InsertUpdateManufacturer(0, $options[TABLE_MANUFACTURERS])['manufacturers_id'];
+                if (isset($options[TABLE_MANUFACTURERS_INFO])) {
+                    $this->InsertUpdateDescription($manufacturerId, $options[TABLE_MANUFACTURERS_INFO]);
+                }
+            });
         }
 
         if (!isset($manufacturerId)) {
             throw new Exception('Manufacturer ID required');
-        } else {
-            if (isset($this->options[TABLE_MANUFACTURERS_INFO])) {
-                $manufacturers_description = $this->InsertUpdateDescription($manufacturerId, $this->options[TABLE_MANUFACTURERS_INFO]);
-            }
         }
 
         return $this->GetManufacturerDetails($manufacturerId);
@@ -78,10 +88,6 @@ final class ManufacturerAction extends BaseAction
                                                 WHERE manufacturers_id = '" . (int)$manufacturerId . "'");
         if (xtc_db_num_rows($manufacturers_query) < 1) {
             return $this->errormessage(sprintf('Manufacturer not found: %s', $manufacturerId));
-        } else {
-            if (isset($this->options[TABLE_MANUFACTURERS])) {
-                $manufacturers = $this->InsertUpdateManufacturer($manufacturerId, $this->options[TABLE_MANUFACTURERS]);
-            }
         }
 
         $manufacturers_query = xtc_db_query("SELECT *
@@ -89,11 +95,18 @@ final class ManufacturerAction extends BaseAction
                                                 WHERE manufacturers_id = '" . (int)$manufacturerId . "'");
         if (xtc_db_num_rows($manufacturers_query) < 1) {
             return $this->errormessage(sprintf('Manufacturer description not found: %s', $manufacturerId));
-        } else {
-            if (isset($this->options[TABLE_MANUFACTURERS_INFO])) {
-                $manufacturers_description = $this->InsertUpdateDescription($manufacturerId, $this->options[TABLE_MANUFACTURERS_INFO]);
-            }
         }
+
+        $this->checkLanguageRows(TABLE_MANUFACTURERS_INFO, "manufacturers_id = '" . (int)$manufacturerId . "'");
+
+        $this->writeTogether(function () use ($options, $manufacturerId): void {
+            if (isset($options[TABLE_MANUFACTURERS])) {
+                $this->InsertUpdateManufacturer($manufacturerId, $options[TABLE_MANUFACTURERS]);
+            }
+            if (isset($options[TABLE_MANUFACTURERS_INFO])) {
+                $this->InsertUpdateDescription($manufacturerId, $options[TABLE_MANUFACTURERS_INFO]);
+            }
+        });
 
         return $this->GetManufacturerDetails($manufacturerId);
     }
@@ -128,17 +141,13 @@ final class ManufacturerAction extends BaseAction
             $manufacturers['date_added'] = 'now()';
         }
 
-        foreach ($manufacturers as $key => $value) {
-            if (isset($this->options[$key])) {
-                $manufacturers[$key] = $this->options[$key];
-            }
-        }
+        $manufacturers = $this->applyInput($manufacturers, $options);
 
         // Input validation
         $this->checkTableData(TABLE_MANUFACTURERS, $manufacturers);
         unset($manufacturers['manufacturers_id']);
 
-        xtc_db_perform(TABLE_MANUFACTURERS, $manufacturers, $action, "manufacturers_id = '" . (int)$manufacturerId . "'");
+        $this->writeRow(TABLE_MANUFACTURERS, $manufacturers, $action, "manufacturers_id = '" . (int)$manufacturerId . "'");
         if ($action == 'insert') {
             $manufacturerId = xtc_db_insert_id();
         }
@@ -194,11 +203,7 @@ final class ManufacturerAction extends BaseAction
                     $manufacturers_description['languages_id'] = (int)$languages['languages_id'];
                 }
 
-                foreach ($manufacturers_description as $key => $value) {
-                    if (isset($this->options[$languages['code']][$key])) {
-                        $manufacturers_description[$key] = $this->options[$languages['code']][$key];
-                    }
-                }
+                $manufacturers_description = $this->applyInput($manufacturers_description, $this->options[$languages['code']]);
 
                 $this->prepareTableOperation(
                     $operations,
@@ -243,9 +248,8 @@ final class ManufacturerAction extends BaseAction
             if (!isset($this->options['products_id'])) {
                 throw new Exception(sprintf('Product ID required'));
             } else {
-                xtc_db_query("UPDATE " . TABLE_PRODUCTS . " 
-                                   SET manufacturers_id = '" . (int)$manufacturerId . "'
-                                 WHERE products_id = '" . (int)$this->options['products_id'] . "'");
+                $sql_data_array = ['manufacturers_id' => (int)$manufacturerId];
+                $this->writeRow(TABLE_PRODUCTS, $sql_data_array, 'update', "products_id = '" . (int)$this->options['products_id'] . "'");
             }
         }
 
@@ -274,25 +278,18 @@ final class ManufacturerAction extends BaseAction
         if (xtc_db_num_rows($manufacturer_query) < 1) {
             return $this->errormessage(sprintf('Manufacturer not found: %s', $manufacturerId));
         } else {
-            define('_VALID_XTC', true);
+            $upload = FileUpload::accept('manufacturers_image', $this->accepted_image_extensions, $this->accepted_image_mime_types);
 
-            // include needed classes
-            require_once(DIR_FS_CATALOG . DIR_ADMIN . 'includes/classes/' . IMAGE_MANIPULATOR);
-
-            if ($manufacturers_image = xtc_try_upload('manufacturers_image', DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/original_images/', '777', $this->accepted_image_extensions, $this->accepted_image_mime_types)) {
-                $manufacturers_image_name = preg_replace('/[^\d\w\-\_\.]/', '', $manufacturers_image->filename);
-
-                rename(DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/original_images/' . $manufacturers_image->filename, DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/original_images/' . $manufacturers_image_name);
-
-                //image chmod
-                chmod(DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/original_images/' . $manufacturers_image_name, 0644);
-
-                xtc_db_query("UPDATE " . TABLE_MANUFACTURERS . "
-                                   SET manufacturers_image = '" . xtc_db_input($manufacturers_image_name) . "'
-                                 WHERE manufacturers_id = '" . (int)$manufacturerId . "'");
-
-                $a = new \image_manipulation(DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/original_images/' . $manufacturers_image_name, MANUFACTURER_IMAGE_WIDTH, MANUFACTURER_IMAGE_HEIGHT, DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/' . $manufacturers_image_name, IMAGE_QUALITY, '');
-                $a->create();
+            if ($upload !== null) {
+                $this->writeTogether(function () use ($manufacturerId, $upload): void {
+                    $directory = DIR_FS_CATALOG . DIR_WS_IMAGES . 'manufacturers/';
+                    $sql_data_array = [
+                        'manufacturers_image' => $this->storeImage($upload, $directory . 'original_images/', [
+                            $directory => [MANUFACTURER_IMAGE_WIDTH, MANUFACTURER_IMAGE_HEIGHT],
+                        ]),
+                    ];
+                    $this->writeRow(TABLE_MANUFACTURERS, $sql_data_array, 'update', "manufacturers_id = '" . (int)$manufacturerId . "'");
+                });
             }
         }
 

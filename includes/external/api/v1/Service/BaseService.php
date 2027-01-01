@@ -17,6 +17,8 @@ namespace api\v1\Service;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
 use OpenApi\Attributes as OA;
+use Slim\Exception\HttpUnauthorizedException;
+use api\v1\Auth\TokenIssuer;
 use Exception;
 
 // Note: the version below is overridden at runtime from settings['version']
@@ -68,11 +70,19 @@ use Exception;
 class BaseService
 {
     /**
+     * Permission row of the calling account, set by CheckAccess().
+     *
+     * @var array<string,mixed>
+     */
+    private $access = [];
+
+    /**
      * check API access.
      *
      * @param ServerRequestInterface $request The request
      * @param ResponseInterface $response The response
      *
+     * @throws HttpUnauthorizedException When the token is not bound to an account
      * @throws Exception
      *
      * @return void
@@ -81,7 +91,10 @@ class BaseService
         ServerRequestInterface $request,
         ResponseInterface $response
     ): void {
-        $token = $request->getAttribute('token');
+        $customersId = TokenIssuer::customersId($request->getAttribute('token'));
+        if ($customersId < 1) {
+            throw new HttpUnauthorizedException($request, 'Invalid access token');
+        }
 
         $class = new \ReflectionClass(get_class($this));
         $className = $class->getShortName();
@@ -96,14 +109,43 @@ class BaseService
                                           FROM " . TABLE_CUSTOMERS . " c
                                           JOIN `api_access` aa
                                                ON aa.customers_id = c.customers_id
-                                         WHERE c.customers_email_address = '" . xtc_db_input($token['sub']) . "'");
+                                         WHERE c.customers_id = '" . $customersId . "'");
         $access = xtc_db_fetch_array($access_query);
+        $this->access = is_array($access) ? $access : [];
 
-        if (
-            !isset($access[$column])
-            || $access[$column] == 0
-        ) {
+        if (!$this->hasAccess($column)) {
             throw new Exception(sprintf('Access for %s required', $className));
         }
+    }
+
+    /**
+     * Whether the calling account holds a permission.
+     *
+     * @param string $column The permission column `{ResourceName}{ClassName}`
+     *
+     * @return bool
+     */
+    private function hasAccess(string $column): bool
+    {
+        return isset($this->access[$column]) && $this->access[$column] != 0;
+    }
+
+    /**
+     * The parts of a "with" option the calling account may read.
+     *
+     * Every part is a resource with an endpoint, and thus a permission, of its
+     * own. Parts without that permission are left out of the response.
+     *
+     * @param array<string,string|bool> $parts The parts with their permission
+     *                                         column (true: covered by the
+     *                                         permission of this endpoint)
+     *
+     * @return string[] The names of the readable parts
+     */
+    protected function readableParts(array $parts): array
+    {
+        return array_keys(array_filter($parts, function ($column) {
+            return $column === true || $this->hasAccess($column);
+        }));
     }
 }

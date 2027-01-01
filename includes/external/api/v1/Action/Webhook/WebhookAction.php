@@ -36,30 +36,6 @@ class WebhookAction extends BaseAction
     private $accessRowCache = [];
 
     /**
-     * Resolve the customers_id of the account a JWT belongs to.
-     *
-     * @param string $email The JWT sub claim (customer email address)
-     *
-     * @return int The customers_id, or 0 when unknown / without API access
-     */
-    public function ResolveCustomersId(string $email): int
-    {
-        if ($email === '') {
-            return 0;
-        }
-
-        $query = xtc_db_query("SELECT c.customers_id
-                                   FROM " . TABLE_CUSTOMERS . " c
-                                   JOIN `api_access` aa
-                                        ON aa.customers_id = c.customers_id
-                                  WHERE c.customers_email_address = '" . xtc_db_input($email) . "'
-                                  LIMIT 1");
-        $row = xtc_db_fetch_array($query);
-
-        return is_array($row) ? (int)$row['customers_id'] : 0;
-    }
-
-    /**
      * Read all subscriptions of an account (never contains the secret).
      *
      * @param int $customersId The owning account
@@ -136,6 +112,14 @@ class WebhookAction extends BaseAction
             return $this->errormessage(sprintf('Subscription not found: %s', $subscriptionId));
         }
 
+        /* Even without a payload the entries tell when an event happened. */
+        $eventTypes = array_filter(EventTypes::all(), function ($eventType) use ($customersId) {
+            return $this->hasPermission($customersId, EventTypes::requiredColumn($eventType));
+        });
+        if ($eventTypes === []) {
+            return [];
+        }
+
         $result = [];
         $query = xtc_db_query("SELECT d.delivery_uid,
                                        d.status,
@@ -151,6 +135,7 @@ class WebhookAction extends BaseAction
                                    JOIN `api_events` e
                                         ON e.event_id = d.event_id
                                   WHERE d.subscription_id = '" . (int)$subscriptionId . "'
+                                    AND e.event_type IN ('" . implode("', '", $eventTypes) . "')
                                   ORDER BY d.delivery_id DESC
                                   LIMIT " . self::MAX_DELIVERIES);
         while ($row = xtc_db_fetch_array($query)) {
@@ -211,7 +196,7 @@ class WebhookAction extends BaseAction
             'active' => 1,
             'created_at' => time(),
         ];
-        xtc_db_perform('api_subscriptions', $sql_data_array);
+        $this->writeRow('api_subscriptions', $sql_data_array, 'insert');
         $subscriptionId = xtc_db_insert_id();
 
         $row = $this->loadOwnSubscription($customersId, (int)$subscriptionId);
@@ -275,7 +260,7 @@ class WebhookAction extends BaseAction
         }
 
         $sql_data_array['updated_at'] = time();
-        xtc_db_perform(
+        $this->writeRow(
             'api_subscriptions',
             $sql_data_array,
             'update',

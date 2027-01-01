@@ -51,11 +51,8 @@ trait CategoryGetAction
                 'categories_description' => $this->GetCategoryDescription($categoryId),
             ];
 
-            if (isset($this->options['with'])) {
-                $with = explode(',', $this->options['with']);
-                if (in_array('products', $with) !== false) {
-                    $result['products_to_categories'] = $this->GetCategoryProducts($categoryId);
-                }
+            if ($this->includes('products')) {
+                $result['products_to_categories'] = $this->GetCategoryProducts($categoryId);
             }
 
             return $result;

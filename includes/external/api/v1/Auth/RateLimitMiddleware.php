@@ -28,7 +28,8 @@ use Psr\Http\Server\RequestHandlerInterface;
  * The wrapped handler is expected to answer 401 on a failed attempt and 200 on
  * success. Failures increment per-IP and (for logins) per-account counters;
  * once a threshold is hit the key is locked out and further requests get 429
- * until the cooldown elapses. A success clears the counters.
+ * until the cooldown elapses. Only a successful login clears a counter, and only
+ * the one of its own account: everything else can be triggered by anybody.
  */
 final class RateLimitMiddleware implements MiddlewareInterface
 {
@@ -77,16 +78,29 @@ final class RateLimitMiddleware implements MiddlewareInterface
     private $trustedProxies;
 
     /**
+     * Whether the wrapped handler verifies the credentials of the submitted
+     * account name.
+     *
+     * @var bool
+     */
+    private $isLogin;
+
+    /**
      * The constructor.
      *
      * @param ResponseFactoryInterface $responseFactory The response factory
      * @param string[] $trustedProxies IPs of trusted reverse proxies (empty = none, use REMOTE_ADDR as-is)
+     * @param bool $isLogin Whether the wrapped handler is the credential login
      */
-    public function __construct(ResponseFactoryInterface $responseFactory, array $trustedProxies = [])
-    {
+    public function __construct(
+        ResponseFactoryInterface $responseFactory,
+        array $trustedProxies = [],
+        bool $isLogin = false
+    ) {
         $this->responseFactory = $responseFactory;
         $this->limiter = new RateLimiter();
         $this->trustedProxies = $trustedProxies;
+        $this->isLogin = $isLogin;
     }
 
     /**
@@ -99,13 +113,13 @@ final class RateLimitMiddleware implements MiddlewareInterface
      */
     public function process(ServerRequestInterface $request, RequestHandlerInterface $handler): ResponseInterface
     {
-        /* Build the set of throttle keys with their per-key limits. A login */
-        /* carries a username (per-account key); a refresh does not (IP only). */
+        /* Build the set of throttle keys with their per-key limits. */
         $keys = ['ip:' . $this->clientIp($request) => self::IP_MAX];
 
-        $username = $this->username($request);
-        if ($username !== '') {
-            $keys['user:' . strtolower($username)] = self::ACCOUNT_MAX;
+        $accountKey = '';
+        if ($this->isLogin && ($username = RequestField::username($request)) !== '') {
+            $accountKey = 'user:' . mb_substr(strtolower($username), 0, 180);
+            $keys[$accountKey] = self::ACCOUNT_MAX;
         }
 
         /* If any key is currently locked, reject before doing any work. */
@@ -127,10 +141,8 @@ final class RateLimitMiddleware implements MiddlewareInterface
             foreach ($keys as $key => $max) {
                 $this->limiter->registerFailure($key, $max, self::WINDOW, self::LOCKOUT);
             }
-        } elseif ($status === 200) {
-            foreach ($keys as $key => $max) {
-                $this->limiter->clear($key);
-            }
+        } elseif ($status === 200 && $accountKey !== '') {
+            $this->limiter->clear($accountKey);
         }
 
         /* Amortized cleanup of stale counters (no cron needed). */
@@ -178,31 +190,6 @@ final class RateLimitMiddleware implements MiddlewareInterface
         }
 
         return $remoteAddr;
-    }
-
-    /**
-     * Extract the submitted username (mirrors the Authentication middleware).
-     *
-     * @param ServerRequestInterface $request The request
-     *
-     * @return string The username, or an empty string when none was sent
-     */
-    private function username(ServerRequestInterface $request): string
-    {
-        $user = $request->getHeaderLine('username');
-        if ($user === '') {
-            $user = $request->getHeaderLine('user');
-        }
-        if ($user === '') {
-            $body = (array)$request->getParsedBody();
-            if (isset($body['username'])) {
-                $user = (string)$body['username'];
-            } elseif (isset($body['user'])) {
-                $user = (string)$body['user'];
-            }
-        }
-
-        return $user;
     }
 
     /**

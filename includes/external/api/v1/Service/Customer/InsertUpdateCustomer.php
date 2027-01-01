@@ -25,7 +25,9 @@ use OpenApi\Attributes as OA;
     path: '/api/v1/customers/{Id}',
     tags: ['Customer'],
     summary: 'Update customer data',
-    description: 'Update customer data by given Id',
+    description: 'Update customer data by given Id. Only the submitted columns are written. Admin accounts '
+        . 'cannot be changed and no account can be moved to the admin group. The email address of an account '
+        . 'with API access can only be changed in the shop.',
     operationId: 'InsertUpdateCustomer',
     parameters: [
         new OA\Parameter(
@@ -44,8 +46,14 @@ use OpenApi\Attributes as OA;
             mediaType: 'application/json',
             schema: new OA\Schema(
                 type: 'object',
-                description: 'Columns of the customers database table, sent flat. The exact set is '
-                    . 'installation-specific; discover it via GET /api/v1/schema/customers.'
+                description: 'These columns of the customers database table, sent flat: customers_cid, '
+                    . 'customers_vat_id, customers_vat_id_status, customers_warning, customers_status, '
+                    . 'customers_gender, customers_firstname, customers_lastname, customers_dob, '
+                    . 'customers_email_address, customers_default_address_id, customers_telephone, '
+                    . 'customers_fax, customers_newsletter, member_flag, delete_user, account_type, '
+                    . 'payment_unallowed, shipping_unallowed, refferers_id, customers_date_added. All other '
+                    . 'columns are ignored, including those added by other modules. Use PUT '
+                    . '/api/v1/customers/{Id}/password to set a password.'
             )
         )
     ),
@@ -55,8 +63,20 @@ use OpenApi\Attributes as OA;
             description: 'customer data',
         ),
         new OA\Response(
+            response: 400,
+            description: 'value not allowed'
+        ),
+        new OA\Response(
             response: 403,
+            description: 'admin account, admin group or email address of an account with API access'
+        ),
+        new OA\Response(
+            response: 404,
             description: 'customer not found'
+        ),
+        new OA\Response(
+            response: 409,
+            description: 'email address already in use'
         ),
         new OA\Response(
             response: 500,

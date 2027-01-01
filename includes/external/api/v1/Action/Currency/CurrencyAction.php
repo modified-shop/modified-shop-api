@@ -70,11 +70,7 @@ final class CurrencyAction extends BaseAction
             $currency = $this->getDefaultTableValues(TABLE_CURRENCIES);
         }
 
-        foreach ($currency as $key => $value) {
-            if (isset($this->options[$key])) {
-                $currency[$key] = $this->options[$key];
-            }
-        }
+        $currency = $this->applyInput($currency, $options);
 
         if ($action == 'insert') {
             $check_query = xtc_db_query("SELECT *
@@ -89,7 +85,7 @@ final class CurrencyAction extends BaseAction
         $this->checkTableData(TABLE_CURRENCIES, $currency);
         unset($currency['currencies_id']);
 
-        xtc_db_perform(TABLE_CURRENCIES, $currency, $action, "currencies_id = '" . (int)$currencyId . "'");
+        $this->writeRow(TABLE_CURRENCIES, $currency, $action, "currencies_id = '" . (int)$currencyId . "'");
         if ($action == 'insert') {
             $currencyId = xtc_db_insert_id();
         }

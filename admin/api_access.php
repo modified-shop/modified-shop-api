@@ -17,53 +17,46 @@ require('includes/application_top.php');
 $confirm_save_entry = ' onclick="ButtonClicked(this);"';
 $confirm_submit = defined('CONFIRM_SAVE_ENTRY') && CONFIRM_SAVE_ENTRY == 'true' ? ' onsubmit="return confirmSubmit(\'\',\'' . SAVE_ENTRY . '\',this)"' : '';
 
-if (isset($_GET['action'])) {
-    switch ($_GET['action']) {
-        case 'save':
-            // reset values before writing
-            $admin_access_query = xtc_db_query("SELECT *
-                                                  FROM `api_access`
-                                                 WHERE customers_id = '" . (int)$_GET['cID'] . "'");
-            $admin_access = xtc_db_fetch_array($admin_access_query);
+$customers_id = isset($_GET['cID']) ? (int)$_GET['cID'] : 0;
+$customers_link = xtc_href_link(FILENAME_CUSTOMERS, xtc_get_all_get_params(array('cID','action')) . 'cID=' . $customers_id, 'NONSSL');
 
-            $fields = xtc_db_query("SHOW COLUMNS FROM `api_access` FROM `" . DB_DATABASE . "`");
-            $columns = xtc_db_num_rows($fields);
-
-            $valid_columns = array();
-            while ($field = xtc_db_fetch_array($fields)) {
-                if ($field['Field'] != 'customers_id') {
-                    $valid_columns[] = $field['Field'];
-
-                    xtc_db_query("UPDATE `api_access`
-                             SET `" . $field['Field'] . "` = '0'
-                           WHERE customers_id = '" . (int)$_GET['cID'] . "'");
-                }
-            }
-
-            if (isset($_POST['access'])) {
-                foreach ($_POST['access'] as $key) {
-                    if (in_array($key, $valid_columns, true)) {
-                        xtc_db_query("UPDATE `api_access`
-                                 SET `" . $key . "` = '1'
-                               WHERE customers_id = '" . (int)$_GET['cID'] . "'");
-                    }
-                }
-            }
-            xtc_redirect(xtc_href_link(FILENAME_CUSTOMERS, xtc_get_all_get_params(array('cID','action')) . 'cID=' . (int)$_GET['cID'], 'NONSSL'));
-            break;
-    }
+$allow_edit_query = xtc_db_query("SELECT customers_status,
+                                         customers_firstname,
+                                         customers_lastname
+                                    FROM " . TABLE_CUSTOMERS . "
+                                   WHERE customers_id = '" . $customers_id . "'");
+$allow_edit = xtc_db_fetch_array($allow_edit_query);
+if (xtc_db_num_rows($allow_edit_query) < 1 || $allow_edit['customers_status'] == DEFAULT_CUSTOMERS_STATUS_ID_GUEST) {
+    xtc_redirect($customers_link);
 }
 
-if ($_GET['cID'] != '') {
-    $allow_edit_query = xtc_db_query("SELECT customers_status,
-                                             customers_firstname,
-                                             customers_lastname
-                                        FROM " . TABLE_CUSTOMERS . "
-                                       WHERE customers_id = '" . (int)$_GET['cID'] . "'");
-    $allow_edit = xtc_db_fetch_array($allow_edit_query);
-    if (xtc_db_num_rows($allow_edit_query) < 1 || $allow_edit['customers_status'] == DEFAULT_CUSTOMERS_STATUS_ID_GUEST) {
-        xtc_redirect(xtc_href_link(FILENAME_CUSTOMERS, xtc_get_all_get_params(array('cID','action')) . 'cID=' . (int)$_GET['cID'], 'NONSSL'));
+// The shop checks the CSRF token of a POST request only. If the check fails, it
+// empties $_POST, so the hidden field also tells whether the token was valid.
+if (isset($_GET['action']) && $_GET['action'] == 'save' && isset($_POST['api_access_save'])) {
+    $access = isset($_POST['access']) && is_array($_POST['access']) ? $_POST['access'] : array();
+
+    $sql_data_array = array();
+    $fields = xtc_db_query("SHOW COLUMNS FROM `api_access` FROM `" . DB_DATABASE . "`");
+    while ($field = xtc_db_fetch_array($fields)) {
+        if ($field['Field'] != 'customers_id') {
+            $sql_data_array[$field['Field']] = in_array($field['Field'], $access, true) ? 1 : 0;
+        }
     }
+
+    $saved = xtc_db_query("INSERT IGNORE INTO `api_access` (customers_id) VALUES ('" . $customers_id . "')") !== false
+        && xtc_db_perform('api_access', $sql_data_array, 'update', "customers_id = '" . $customers_id . "'") !== false;
+
+    // otherwise a session could be continued once permissions are granted again
+    if ($saved && !in_array(1, $sql_data_array, true)) {
+        $saved = xtc_db_query("DELETE FROM `api_refresh_tokens` WHERE customers_id = '" . $customers_id . "'") !== false;
+    }
+
+    if (!$saved) {
+        $messageStack->add_session(ERROR_API_ACCESS_NOT_SAVED, 'error');
+        xtc_redirect(xtc_href_link(basename($PHP_SELF), xtc_get_all_get_params(array('action')), 'NONSSL'));
+    }
+
+    xtc_redirect($customers_link);
 }
 
   $naming_array = array();
@@ -151,10 +144,10 @@ if ($_GET['cID'] != '') {
     <!-- body_text //-->
     <td class="boxCenter" width="100%" valign="top">
       <div class="div_box mrg5">
-        <div class="pageHeading pdg2"><?php echo TEXT_ACCOUNTING . ' ' . $allow_edit['customers_lastname'] . ' ' . $allow_edit['customers_firstname'] . ' [' . (int)$_GET['cID'] . ']'; ?>
+        <div class="pageHeading pdg2"><?php echo TEXT_ACCOUNTING . ' ' . encode_htmlspecialchars($allow_edit['customers_lastname'] . ' ' . $allow_edit['customers_firstname']) . ' [' . $customers_id . ']'; ?>
           <div class="main flt-r"><?php echo xtc_draw_checkbox_field('complete', false) . ' ' . BUTTON_SET; ?></div>
         </div>
-        <?php if (((int)$_GET['cID']) == '1') { ?>
+        <?php if ($customers_id == 1) { ?>
         <div class="main important_info" style="margin-top: 5px;">
             <?php  echo TEXT_ACCOUNTING_INFO ?>
         </div>
@@ -162,20 +155,14 @@ if ($_GET['cID'] != '') {
         <br/>
 
         <?php echo xtc_draw_form('accounting', basename($PHP_SELF), xtc_get_all_get_params(array('action'))  . 'action=save', 'post', 'enctype="multipart/form-data"' . $confirm_submit); ?>
+          <?php echo xtc_draw_hidden_field('api_access_save', '1'); ?>
           <table class="tableBoxCenter collapse">
             <tr>
               <td>
                 <?php
-                $customers_id = (int)$_GET['cID'];
                 $admin_access_query = xtc_db_query("SELECT *
                                                       FROM `api_access`
                                                      WHERE customers_id = '" . $customers_id . "'");
-                if (xtc_db_num_rows($admin_access_query) < 1) {
-                    xtc_db_query("INSERT INTO `api_access` (customers_id) VALUES ('" . $customers_id . "')");
-                    $admin_access_query = xtc_db_query("SELECT *
-                                                          FROM `api_access`
-                                                         WHERE customers_id = '" . $customers_id . "'");
-                }
                 $admin_access = xtc_db_fetch_array($admin_access_query);
 
                 $accounting_array = array();
@@ -189,7 +176,7 @@ if ($_GET['cID'] != '') {
                         $params = '';
                         $checked = false;
                         $hidden_field = '';
-                        if ($admin_access[$field['Field']] == '1') {
+                        if (isset($admin_access[$field['Field']]) && $admin_access[$field['Field']] == '1') {
                             $checked = true;
                             if ($customers_id == 1) {
                                 $params = ' disabled="disabled"';

@@ -16,6 +16,7 @@ use Slim\App;
 use Slim\Middleware\ErrorMiddleware;
 use Selective\BasePath\BasePathMiddleware;
 use Selective\Validation\Middleware\ValidationExceptionMiddleware;
+use api\v1\Middleware\HttpsMiddleware;
 use api\v1\Middleware\PositiveIntegerPathMiddleware;
 
 return function (App $app) {
@@ -25,5 +26,6 @@ return function (App $app) {
     $app->add(PositiveIntegerPathMiddleware::class);
     $app->addRoutingMiddleware();
     $app->add(BasePathMiddleware::class);
+    $app->add(HttpsMiddleware::class);
     $app->add(ErrorMiddleware::class);
 };

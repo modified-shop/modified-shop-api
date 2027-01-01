@@ -66,10 +66,12 @@ final class LanguageAction extends BaseAction
             $language = $this->getDefaultTableValues(TABLE_LANGUAGES);
         }
 
-        foreach ($language as $key => $value) {
-            if (isset($this->options[$key])) {
-                $language[$key] = $this->options[$key];
-            }
+        $storedCode = $action == 'update' ? (string)$language['code'] : null;
+        $language = $this->applyInput($language, $options);
+
+        // The shop builds file names from the code, so its admin accepts nothing else.
+        if ((string)$language['code'] !== $storedCode && preg_match('/^[a-z_-]+$/iD', (string)$language['code']) !== 1) {
+            return $this->errormessage('code: only letters, hyphens and underscores are allowed', 400);
         }
 
         if ($action == 'insert') {
@@ -85,7 +87,7 @@ final class LanguageAction extends BaseAction
         $this->checkTableData(TABLE_LANGUAGES, $language);
         unset($language['languages_id']);
 
-        xtc_db_perform(TABLE_LANGUAGES, $language, $action, "languages_id = '" . (int)$languageId . "'");
+        $this->writeRow(TABLE_LANGUAGES, $language, $action, "languages_id = '" . (int)$languageId . "'");
         if ($action == 'insert') {
             $languageId = xtc_db_insert_id();
         }
