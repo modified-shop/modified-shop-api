@@ -25,10 +25,6 @@ use Throwable;
 //require_once(DIR_FS_INC.'get_products_status_by_id.inc.php');
 require_once(DIR_FS_INC . 'xtc_date_long.inc.php');
 require_once(DIR_FS_INC . 'xtc_get_customers_statuses.inc.php');
-require_once(DIR_FS_INC . 'xtc_try_upload.inc.php');
-
-// include needed classes
-require_once(DIR_WS_CLASSES . 'upload.php');
 
 /**
  * BaseAction
@@ -854,7 +850,9 @@ class BaseAction
         foreach ($sizes as $target => [$width, $height]) {
             $image = new \image_manipulation($directory . $name, $width, $height, $target . $name, IMAGE_QUALITY, '');
             $image->create();
-            if (!is_file($target . $name)) {
+            // The file exists since its name was reserved, but is still empty.
+            clearstatcache();
+            if ((int)filesize($target . $name) === 0) {
                 throw new RuntimeException('Image could not be stored');
             }
         }

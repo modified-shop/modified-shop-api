@@ -22,7 +22,7 @@ use XMLReader;
  * A file sent with a request.
  *
  * accept() checks the file before anything is written to the database, store()
- * hands it over to the upload class of the shop.
+ * moves it to its directory.
  */
 final class FileUpload
 {
@@ -30,6 +30,11 @@ final class FileUpload
      * The shop loads an image completely to scale it, whatever its file size.
      */
     private const MAX_IMAGE_PIXELS = 50000000;
+
+    /**
+     * A name can become free in the moment it is checked, so one failure says nothing.
+     */
+    private const MAX_FAILURES = 5;
 
     private const SVG_MIME_TYPES = ['image/svg', 'image/svg+xml'];
 
@@ -39,27 +44,13 @@ final class FileUpload
     private $file;
 
     /**
-     * @var string[]
-     */
-    private $extensions;
-
-    /**
-     * @var string[]
-     */
-    private $mimeTypes;
-
-    /**
      * The constructor.
      *
      * @param array<string,mixed> $file The entry of $_FILES
-     * @param string[] $extensions The accepted file extensions
-     * @param string[] $mimeTypes The accepted MIME types
      */
-    private function __construct(array $file, array $extensions, array $mimeTypes)
+    private function __construct(array $file)
     {
         $this->file = $file;
-        $this->extensions = $extensions;
-        $this->mimeTypes = $mimeTypes;
     }
 
     /**
@@ -96,6 +87,9 @@ final class FileUpload
         }
 
         if ($extension === 'svg' || in_array($mimeType, self::SVG_MIME_TYPES, true)) {
+            if (!class_exists(XMLReader::class)) {
+                throw new InvalidArgumentException(sprintf('%s: SVG cannot be checked, the server lacks the PHP extension XMLReader', $field));
+            }
             if (!self::isPassiveSvg($file['tmp_name'])) {
                 throw new InvalidArgumentException(sprintf('%s: SVG has to be well-formed and without scripts or entities', $field));
             }
@@ -109,14 +103,14 @@ final class FileUpload
             }
         }
 
-        return new self($file, $extensions, $mimeTypes);
+        return new self($file);
     }
 
     /**
      * Store the file under a free name.
      *
      * @param string $directory The directory with a trailing slash
-     * @param string[] $others Directories in which the name has to be free as well
+     * @param string[] $others Directories for copies, which get an empty file of the same name
      *
      * @throws RuntimeException When the file could not be stored
      *
@@ -130,22 +124,68 @@ final class FileUpload
         $name = trim((string)preg_replace('/[^a-z0-9_-]+/i', '-', $name), '-');
         $name = $name !== '' ? $name : 'file';
         $extension = '.' . pathinfo($this->file['name'], PATHINFO_EXTENSION);
-        $this->file['name'] = $name . $extension;
-        for ($number = 1; self::exists($this->file['name'], [$directory, ...$others]); $number++) {
-            $this->file['name'] = $name . '-' . $number . $extension;
+        $directories = [$directory, ...$others];
+
+        $failed = 0;
+        $file = $name . $extension;
+        for ($number = 1; !self::reserve($file, $directories); $number++) {
+            // A name that is free but cannot be used, e.g. because the disk is full.
+            if (!self::exists($file, $directories) && ++$failed === self::MAX_FAILURES) {
+                throw new RuntimeException('File could not be stored');
+            }
+            $file = $name . '-' . $number . $extension;
         }
 
-        // The upload class of the shop only knows fields that hold a single file.
-        $_FILES[self::class] = $this->file;
-        $upload = xtc_try_upload(self::class, $directory, '644', $this->extensions, $this->mimeTypes);
-        unset($_FILES[self::class]);
-
-        // It also returns the name when the file could not be moved.
-        if ($upload === false || !is_file($directory . $upload->filename)) {
+        if (!move_uploaded_file($this->file['tmp_name'], $directory . $file)) {
+            self::release($file, $directories);
             throw new RuntimeException('File could not be stored');
         }
+        chmod($directory . $file, 0644);
 
-        return $upload->filename;
+        return $file;
+    }
+
+    /**
+     * Reserve a file name in all directories by creating empty files.
+     *
+     * Of several parallel requests only one can create a file, so the files
+     * belong to this request and it may delete them if it fails.
+     *
+     * @param string $name The file name
+     * @param string[] $directories The directories with a trailing slash
+     *
+     * @return bool Whether the name was free in all directories
+     */
+    private static function reserve(string $name, array $directories): bool
+    {
+        $reserved = [];
+        foreach ($directories as $directory) {
+            $handle = @fopen($directory . $name, 'x');
+            if ($handle === false) {
+                self::release($name, $reserved);
+
+                return false;
+            }
+            fclose($handle);
+            $reserved[] = $directory;
+        }
+
+        return true;
+    }
+
+    /**
+     * Delete the files created by reserve().
+     *
+     * @param string $name The file name
+     * @param string[] $directories The directories with a trailing slash
+     *
+     * @return void
+     */
+    private static function release(string $name, array $directories): void
+    {
+        foreach ($directories as $directory) {
+            unlink($directory . $name);
+        }
     }
 
     /**
@@ -159,7 +199,7 @@ final class FileUpload
     private static function exists(string $name, array $directories): bool
     {
         foreach ($directories as $directory) {
-            if (is_file($directory . $name)) {
+            if (file_exists($directory . $name)) {
                 return true;
             }
         }
@@ -214,8 +254,7 @@ final class FileUpload
         // The search for declarations below needs an encoding that extends ASCII. Entities
         // and default attributes would hide from the parser what the browser adds.
         if (
-            !class_exists(XMLReader::class)
-            || strpos($content, "\0") !== false
+            strpos($content, "\0") !== false
             || (preg_match('/<\?xml[^>]*\sencoding\s*=\s*["\']([^"\']*)/', $content, $match) === 1
                 && preg_match('/^(?:utf-8|us-ascii|iso-8859-\d+|windows-125\d)$/i', $match[1]) !== 1)
             || preg_match('/<!(?:ENTITY|ATTLIST)/i', $content) === 1

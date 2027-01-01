@@ -38,6 +38,7 @@ The API lets merchants and developers connect modified to external systems - ERP
 - modified eCommerce Shopsoftware **3.2.0** or higher
 - PHP **8.2** or higher
 - For [webhooks](#webhooks): the PHP extension curl with libcurl **7.49** or higher
+- For [uploading SVG files](#file-uploads): the PHP extension XMLReader
 
 The minimum shop version is enforced at runtime and reported by the [`/v1/version`](#version) endpoint. Both the API version and the minimum shop version are defined in one place in the API (`version` / `min_shop_version` in `config/settings.php`).
 
@@ -137,6 +138,8 @@ Switching the module off (**Modules → System → API Access**) locks the API i
 
 Access tokens of the previous API version do not name the account and are answered with `401` (`Invalid access token`). Clients then have to refresh once with `POST /v1/oauth/refresh`; refresh tokens of the previous version are still accepted. A client without a usable refresh token has to log in again with `POST /v1/oauth`.
 
+The previous version stored a logout in the same way as an exchanged refresh token. If a client still presents a refresh token that was logged out before the update, this counts as theft and ends all sessions of the account, including new ones. Log in again in this case. It can happen until these tokens expire, by default up to 30 days after the update.
+
 ### HTTPS and reverse proxies
 
 HTTPS is required for every endpoint. Plain HTTP is answered with `403` (`HTTPS required`), except for a development shop that is configured as `localhost`/`127.0.0.1` (`HTTP_SERVER` in the shop configuration) and called on the machine itself. A cron job on the server of a live shop therefore has to use the `https` URL or `bin/dispatch.php` as well.
@@ -215,8 +218,12 @@ A file that is not accepted is answered with `400` and nothing is changed:
 
 - The file type has to be one the shop accepts in its admin.
 - Images may have up to 50 megapixels.
-- SVG files must be well-formed and must not contain scripts, event attributes, `javascript:` links, embedded HTML or entity declarations.
+- SVG files must be well-formed and must not contain scripts, event attributes, `javascript:` links, embedded HTML or entity declarations. Without the PHP extension XMLReader on the server, no SVG file is accepted.
 - The size is limited by `upload_max_filesize` and `post_max_size` in the PHP configuration.
+
+If the name is already in use, a number is added to it, so the response may contain another name than the one sent. This also applies to several uploads at the same time.
+
+If an accepted file or its data cannot be saved, the request is answered with `500` and neither is kept. Tables without transactions (MyISAM) may keep entries saved before the failure; the files of the request then stay as well, so that no entry refers to a missing file.
 
 ## Webhooks
 
